@@ -6,7 +6,7 @@ import { formAlertClass, labelClass, primaryButtonClass, secondaryButtonClass, t
 import { BarcodeIcon, CameraIcon, ChevronRightIcon, ClipboardIcon, ImageIcon } from "@/components/ui/icons";
 import { SectionCard } from "@/components/ui/section-card";
 import { DEFAULT_MIN_OCR_CONFIDENCE } from "@/lib/allergen/check";
-import { DEFAULT_CROP, WHOLE_PHOTO, type CropRect } from "@/lib/ocr/crop";
+import { DEFAULT_CROP, TextTooSmallError, WHOLE_PHOTO, type CropRect } from "@/lib/ocr/crop";
 import { joinOcrLines } from "@/lib/ocr/ocr-text";
 import { prepareOcrText } from "@/lib/ocr/prepare-text";
 import type { OcrProgress } from "@/lib/ocr/run-ocr";
@@ -25,6 +25,10 @@ type State =
   | { step: "paste" };
 
 type Photo = { blob: Blob; url: string };
+
+/** Shown instead of junk text when the label's text is too small to read, even enlarged. */
+export const TEXT_TOO_SMALL =
+  "The text is too small to read. Move closer so the ingredients fill the box, or use Paste text instead.";
 
 const TIPS = [
   "Good light, no glare or shadow on the text.",
@@ -114,8 +118,12 @@ export function LabelCapture() {
       });
     } catch (e) {
       if (controller.signal.aborted) return;
-      console.error("Label OCR failed", e);
       setState({ step: "crop" });
+      if (e instanceof TextTooSmallError) {
+        setError(TEXT_TOO_SMALL);
+        return;
+      }
+      console.error("Label OCR failed", e);
       setError(
         navigator.onLine
           ? "We couldn't read this photo. Try again, or take a new photo."
@@ -291,6 +299,12 @@ export function LabelCapture() {
               <CameraIcon className="size-5" />
               Retake photo
             </button>
+            {error === TEXT_TOO_SMALL && (
+              <button type="button" onClick={startPaste} disabled={!online} className={tertiaryButtonClass}>
+                <ClipboardIcon className="size-5" />
+                Paste text instead
+              </button>
+            )}
           </div>
         </div>
       )}

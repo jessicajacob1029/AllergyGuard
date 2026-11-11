@@ -1,7 +1,9 @@
 // Per-line OCR confidence on test photos, read exactly as the app reads them
 // (src/lib/ocr/run-ocr.ts): crop at full size, scaleFor(), sharpen, read; if
-// the median line is under 20 px, read again enlarged (enlargeScale()) and keep
-// the read with the higher page confidence. Dev tool only, for choosing the
+// the median line is under 20 px (or none was found), read again enlarged
+// (enlargeScale()) and keep the read with the higher page confidence. Text
+// too small even enlarged (tooSmallToRead()) is reported as "too small", as
+// the app shows the move-closer message instead of the text. Dev tool only, for choosing the
 // low-confidence threshold and rule (Phase 5, step 4).
 //
 //   node scripts/measure-ocr-lines.mjs <folder> [--boost] [--json out.json]
@@ -32,7 +34,7 @@ const entry = join(tmp, "entry.ts");
 writeFileSync(
   entry,
   [
-    `export { cropToPixels, enlargeScale, scaleFor } from ${JSON.stringify(join(root, "src/lib/ocr/crop.ts"))};`,
+    `export { cropToPixels, enlargeScale, scaleFor, tooSmallToRead } from ${JSON.stringify(join(root, "src/lib/ocr/crop.ts"))};`,
     `export { preprocess } from ${JSON.stringify(join(root, "src/lib/ocr/preprocess.ts"))};`,
     `export { summarizeOcr } from ${JSON.stringify(join(root, "src/lib/ocr/summary.ts"))};`,
     `export { prepareOcrText } from ${JSON.stringify(join(root, "src/lib/ocr/prepare-text.ts"))};`,
@@ -117,14 +119,20 @@ for (const c of cases) {
   let kept = first;
   const bigger = app.enlargeScale(first.scale, first.medianLineHeight, crop.width, crop.height);
   let second = null;
-  if (bigger !== null) {
+  let tooSmall = app.tooSmallToRead(first.medianLineHeight, first.scale, bigger ?? first.scale);
+  if (!tooSmall && bigger !== null) {
     second = await read(file, crop, bigger);
+    tooSmall =
+      (first.lines.length === 0 && second.lines.length === 0) ||
+      app.tooSmallToRead(second.medianLineHeight, second.scale, second.scale);
     if (second.page >= first.page) kept = second;
   }
   const summary = app.summarizeOcr(kept.lines);
   const text = app.prepareOcrText(kept.text);
   const verdict = (textChecked) =>
-    text.trim() === ""
+    tooSmall
+      ? "(too small)"
+      : text.trim() === ""
       ? "(no text)"
       : app.checkLabelText({ source: "photo", text, ocrText: kept.text, ocrConfidence: summary.confidence, textChecked }, PROFILE).verdict;
   const row = {

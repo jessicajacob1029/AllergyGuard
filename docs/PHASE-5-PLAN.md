@@ -71,6 +71,23 @@ Verdicts updated 2026-11-04, after the two rules below.
     (Tesseract left a blank line after "handles:") is now Caution and is a test; the never-weaker corpus passes,
     also with a blank line after every colon.
 
+## Decided 2026-11-11: text too small to read
+
+- Phone test: a ~570×700 photo of a whole Britannia Milk Bikis packet, ingredients 3–4 px tall, couldn't be read.
+- Measured with test images of the same size (`scripts/measure-ocr-lines.mjs`):
+  - Text 3–4 px tall: no lines found at full size, so the enlarged re-read never ran. Doubled, it gave junk lines
+    about 11–12 px tall.
+  - Text 7 px tall: 9 px lines at full size, 17–19 px doubled, read well (page confidence 82–87).
+  - Web images: 24 px or more after enlarging. None of them is affected.
+- Rule (`tooSmallToRead()` in `src/lib/ocr/crop.ts`, used by `readLabelPhoto()`):
+  - A read that finds no lines is also re-read enlarged.
+  - If the median line height would be under **14 px** even at the biggest size allowed (2×, within the pixel
+    limits), the second read is skipped.
+  - The same applies if the enlarged read is still under 14 px, or nothing is found at either size.
+  - The screen stays on the crop step and shows "The text is too small to read. Move closer so the ingredients fill
+    the box, or use Paste text instead.", with a Paste text button. No junk text is shown.
+- The size can't be known before one read, so one quick read at full size always runs.
+
 ## Open questions for the user (2026-11-03)
 
 1. **The threshold and rule** (the user writes it in `summarizeOcr()`), after the phone photos are measured.

@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { cropToPixels, DEFAULT_CROP, enlargeScale, MIN_SIDE, moveRect, resizeRect, scaleFor } from "./crop";
+import {
+  cropToPixels,
+  DEFAULT_CROP,
+  enlargeScale,
+  MIN_READABLE_LINE_HEIGHT,
+  MIN_SIDE,
+  moveRect,
+  resizeRect,
+  scaleFor,
+  tooSmallToRead,
+} from "./crop";
 
 const near = (a: object, b: object) => {
   for (const [k, v] of Object.entries(b)) expect((a as Record<string, number>)[k], k).toBeCloseTo(v as number, 6);
@@ -50,11 +60,24 @@ describe("scaleFor: only shrink when bigger than needed", () => {
 describe("enlargeScale: a second read when the text is too small", () => {
   it("doubles a small crop whose lines are under 20 px", () => expect(enlargeScale(1, 14, 900, 600)).toBe(2));
   it("not needed when lines are tall enough", () => expect(enlargeScale(1, 32, 900, 600)).toBeNull());
-  it("not when no lines were found", () => expect(enlargeScale(1, 0, 900, 600)).toBeNull());
+  it("also when no lines were found (text 3–4 px tall isn't found at full size)", () =>
+    expect(enlargeScale(1, 0, 900, 600)).toBe(2));
   it("not when the limits leave no room", () => expect(enlargeScale(scaleFor(4032, 3024), 12, 4032, 3024)).toBeNull());
   it("partly, up to the pixel limit", () => {
     const s = enlargeScale(1, 12, 2400, 2000)!;
     expect(s).toBeGreaterThan(1.2);
     expect(2400 * s * 2000 * s).toBeLessThanOrEqual(8_000_001);
   });
+});
+
+describe("tooSmallToRead: text too small even at the biggest read (2026-11-11)", () => {
+  it("is 14 px", () => expect(MIN_READABLE_LINE_HEIGHT).toBe(14));
+  it("3–4 px packet text: 6 px lines at full size, 12 px doubled → too small", () => expect(tooSmallToRead(6, 1, 2)).toBe(true));
+  it("7 px packet text: 9 px lines at full size, 18 px doubled → worth reading", () => expect(tooSmallToRead(9, 1, 2)).toBe(false));
+  it("Ojas crop (web image 3): 12 px lines, 24 px doubled → worth reading", () => expect(tooSmallToRead(12, 1, 2)).toBe(false));
+  it("no room to enlarge: judged at the size it was read", () => {
+    expect(tooSmallToRead(10, 0.5, 0.5)).toBe(true);
+    expect(tooSmallToRead(16, 0.5, 0.5)).toBe(false);
+  });
+  it("no lines found is unknown, not too small", () => expect(tooSmallToRead(0, 1, 2)).toBe(false));
 });

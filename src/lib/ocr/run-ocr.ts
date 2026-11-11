@@ -3,7 +3,7 @@
 // on a canvas and read by a Web Worker. Tesseract.js is imported only when
 // this runs (like @zxing/browser in Phase 4), and its files come from our own
 // site (public/tesseract/, copied by scripts/copy-tesseract.mjs), not a CDN.
-import { cropToPixels, enlargeScale, scaleFor, WHOLE_PHOTO, type CropRect } from "./crop";
+import { cropToPixels, enlargeScale, scaleFor, TextTooSmallError, tooSmallToRead, WHOLE_PHOTO, type CropRect } from "./crop";
 import { readJpegInfo, swapsSides } from "./jpeg-info";
 import { grayToRgba, preprocess, type PreprocessSteps } from "./preprocess";
 import type { OcrLine } from "./summary";
@@ -149,7 +149,8 @@ const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math
 
 /**
  * Reads the text on a label photo. The worker is always shut down afterwards
- * (memory on phones), and straight away if `signal` aborts.
+ * (memory on phones), and straight away if `signal` aborts. Rejects with
+ * TextTooSmallError when the text is too small to read, even enlarged.
  */
 export async function readLabelPhoto(
   photo: Blob,
@@ -205,10 +206,17 @@ export async function readLabelPhoto(
       const first = await read(scaleFor(crop.width, crop.height));
       let kept = first;
       const bigger = enlargeScale(first.scale, first.medianLineHeight, crop.width, crop.height);
+      // Still too small even at the biggest size we can read: Tesseract would
+      // only return junk. Skip the second read and ask the user to move closer.
+      if (tooSmallToRead(first.medianLineHeight, first.scale, bigger ?? first.scale)) throw new TextTooSmallError();
       if (bigger !== null) {
-        // The text came out too small: read it again enlarged, keep the better read.
+        // The text came out too small (or wasn't found): read it again enlarged, keep the better read.
         pass = 2;
         const second = await read(bigger);
+        const nothingFound = first.lines.length === 0 && second.lines.length === 0;
+        if (nothingFound || tooSmallToRead(second.medianLineHeight, second.scale, second.scale)) {
+          throw new TextTooSmallError();
+        }
         if (second.page >= first.page) kept = second;
       }
       return { text: kept.text, lines: kept.lines };

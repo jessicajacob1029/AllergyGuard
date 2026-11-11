@@ -57,10 +57,37 @@ export const MIN_LINE_HEIGHT = 20;
 /**
  * Scale for a second, enlarged read when the text came out too small, or null
  * if it isn't needed or the limits leave no room. `width` × `height` is the
- * crop at full size; `scale` the one used for the first read.
+ * crop at full size; `scale` the one used for the first read. No lines found
+ * (0) also gets a second read: text 3–4 px tall isn't found at all at full
+ * size (measured 2026-11-11).
  */
 export function enlargeScale(scale: number, medianLineHeight: number, width: number, height: number): number | null {
-  if (medianLineHeight <= 0 || medianLineHeight >= MIN_LINE_HEIGHT) return null;
+  if (medianLineHeight >= MIN_LINE_HEIGHT) return null;
   const bigger = Math.min(scale * 2, MAX_SIDE / Math.max(width, height), Math.sqrt(MAX_PIXELS / (width * height)));
   return bigger > scale * 1.2 ? bigger : null;
+}
+
+/**
+ * Median line height (px) below which Tesseract only reads junk, even
+ * enlarged. Measured 2026-11-11 on a 570×700 packet: text 3–4 px tall gave
+ * 11 px junk lines when doubled; 7 px text gave 17 px lines read well (page
+ * confidence 87); the web test images were 24 px or more after enlarging.
+ */
+export const MIN_READABLE_LINE_HEIGHT = 14;
+
+/** The photo's text is too small to read: the user should move closer or paste the text. */
+export class TextTooSmallError extends Error {
+  constructor() {
+    super("The text is too small to read");
+    this.name = "TextTooSmallError";
+  }
+}
+
+/**
+ * True when lines read at `scale` with this median height would still be under
+ * MIN_READABLE_LINE_HEIGHT at `bestScale`, the biggest read the limits allow.
+ * 0 (no lines found) is unknown, not too small.
+ */
+export function tooSmallToRead(medianLineHeight: number, scale: number, bestScale: number): boolean {
+  return medianLineHeight > 0 && (medianLineHeight * bestScale) / scale < MIN_READABLE_LINE_HEIGHT;
 }

@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_CROP, WHOLE_PHOTO } from "@/lib/ocr/crop";
+import { DEFAULT_CROP, TextTooSmallError, WHOLE_PHOTO } from "@/lib/ocr/crop";
 import type { OcrLine } from "@/lib/ocr/summary";
 
 const checkLabel = vi.hoisted(() => vi.fn());
@@ -10,7 +10,7 @@ const readLabelPhoto = vi.hoisted(() => vi.fn());
 vi.mock("./actions", () => ({ checkLabel }));
 vi.mock("@/lib/ocr/run-ocr", () => ({ readLabelPhoto }));
 
-import { LabelCapture, PASTE_TIP, TEXT_CHECKED_LABEL } from "./label-capture";
+import { LabelCapture, PASTE_TIP, TEXT_CHECKED_LABEL, TEXT_TOO_SMALL } from "./label-capture";
 
 /** What the review step needs. */
 type FakeOcr = { text: string; lines: OcrLine[] };
@@ -316,5 +316,33 @@ describe("LabelCapture: no debug panel", () => {
     await toReview(CLEAR);
     expect(screen.queryByText(/Debug/)).toBeNull();
     expect(screen.queryByAltText(/sent to Tesseract/)).toBeNull();
+  });
+});
+
+describe("LabelCapture: text too small to read (2026-11-11)", () => {
+  it("shows the move-closer message instead of junk text, keeps the box, and offers Paste text", async () => {
+    readLabelPhoto.mockRejectedValueOnce(new TextTooSmallError());
+    const user = await toCrop();
+    await user.click(button("Read this part"));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The text is too small to read. Move closer so the ingredients fill the box, or use Paste text instead.",
+    );
+    expect(TEXT_TOO_SMALL).toBe(screen.getByRole("alert").textContent);
+    // Still on the crop step: no text box with junk in it.
+    expect(screen.getByTestId("crop-box")).toBeTruthy();
+    expect(screen.queryByLabelText("Text read from your photo")).toBeNull();
+    await user.click(button("Paste text instead"));
+    expect(screen.getByRole("textbox")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("other read failures keep the general message and no Paste button on the crop step", async () => {
+    readLabelPhoto.mockRejectedValueOnce(new Error("worker crashed"));
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = await toCrop();
+    await user.click(button("Read this part"));
+    expect((await screen.findByRole("alert")).textContent).toBe("We couldn't read this photo. Try again, or take a new photo.");
+    expect(screen.queryByRole("button", { name: "Paste text instead" })).toBeNull();
+    errorLog.mockRestore();
   });
 });

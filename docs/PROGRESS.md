@@ -335,6 +335,11 @@ Built on branch `phase-6` (pushed to the fork only), merged into the fork's `mai
 
 ## Phase 5: Ingredient label photo
 **2026-11-03, finishing round:** see `docs/PHASE-5-PLAN.md` (decisions, measurements, open questions).
+- **2026-11-11, phone test feedback:** a small whole-packet photo (Britannia Milk Bikis, ~570×700, ingredients 3–4 px
+  tall) couldn't be read. Text that small isn't found at all at full size, so the enlarged re-read never ran. Now a
+  read that finds nothing is also re-read enlarged. If the lines would still be under 14 px enlarged, the app skips the
+  read and says "The text is too small to read. Move closer so the ingredients fill the box, or use Paste text
+  instead." (with a Paste text button on the crop step). Details in `docs/PHASE-5-PLAN.md`.
 - **2026-11-05, step 8:** the user skipped the phone-photo measurement. The rule stays: threshold 70 on the weakest
   line with letters or digits, border/symbol lines ignored; tune it after the phone test. Checks: build, 1422 tests,
   lint, app and functions type checks; precache has no Tesseract files. **Offline `/emergency` passed** at 390 and
