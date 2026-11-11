@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ChangeEvent, type ClipboardEvent, type ReactNode } from "react";
 import { formAlertClass, labelClass, primaryButtonClass, secondaryButtonClass, tertiaryButtonClass } from "@/components/form-styles";
 import { BarcodeIcon, CameraIcon, ChevronRightIcon, ClipboardIcon, ImageIcon } from "@/components/ui/icons";
 import { SectionCard } from "@/components/ui/section-card";
 import { DEFAULT_MIN_OCR_CONFIDENCE } from "@/lib/allergen/check";
+import type { BlockText, OcrLineDetail } from "@/lib/ocr/blocks";
+import { SAVE_FAILED } from "@/lib/ocr/check-label";
 import { DEFAULT_CROP, TextTooSmallError, WHOLE_PHOTO, type CropRect } from "@/lib/ocr/crop";
 import { joinOcrLines } from "@/lib/ocr/ocr-text";
 import { prepareOcrText } from "@/lib/ocr/prepare-text";
@@ -15,7 +18,15 @@ import { useOnline } from "@/lib/use-online";
 import { checkLabel } from "./actions";
 import { CropBox, CropPreview } from "./crop-box";
 
-type Read = { ocrText: string; summary: OcrSummary; boosted: boolean; crop: CropRect };
+type Read = {
+  ocrText: string;
+  lines: OcrLineDetail[];
+  summary: OcrSummary;
+  boosted: boolean;
+  crop: CropRect;
+  /** A nutrition table left out of the text; the user can add it back. */
+  leftOut: BlockText | null;
+};
 
 type State =
   | { step: "start" }
@@ -25,6 +36,9 @@ type State =
   | { step: "paste" };
 
 type Photo = { blob: Blob; url: string };
+
+/** On the crop step: the nutrition table next to the ingredients gets read too (2026-11-11). */
+export const CROP_TIP = "Box only the ingredients, not the nutrition table.";
 
 /** Shown instead of junk text when the label's text is too small to read, even enlarged. */
 export const TEXT_TOO_SMALL =
@@ -114,7 +128,14 @@ export function LabelCapture() {
       setTextChecked(false);
       setState({
         step: "review",
-        read: { ocrText: out.text, summary: summarizeOcr(out.lines), boosted: boost, crop },
+        read: {
+          ocrText: out.text,
+          lines: out.lines,
+          summary: summarizeOcr(out.lines),
+          boosted: boost,
+          crop,
+          leftOut: out.leftOut,
+        },
       });
     } catch (e) {
       if (controller.signal.aborted) return;
@@ -157,10 +178,38 @@ export function LabelCapture() {
     setError(null);
     startTransition(async () => {
       // Only text (and a photo's confidence) goes to the server; never the photo.
-      const result = await checkLabel(input);
-      if (result?.error) setError(result.error);
+      // On any failure the text box keeps the user's text, so they can retry.
+      try {
+        const result = await checkLabel(input);
+        if (result?.error) setError(result.error);
+      } catch (e) {
+        unstable_rethrow(e); // the redirect to the result page
+        console.error("Label check failed", e);
+        setError(SAVE_FAILED);
+      }
     });
   }
+
+  /** Puts a left-out nutrition table back into the text (and its lines into the confidence). */
+  function addLeftOutBack(read: Read) {
+    if (!read.leftOut) return;
+    const leftOut = read.leftOut;
+    const lines = [...read.lines, ...leftOut.lines];
+    setText((t) => `${t.trimEnd()}\n\n${prepareOcrText(leftOut.text)}`.trim());
+    setTextChecked(false);
+    setState({
+      step: "review",
+      read: { ...read, ocrText: `${read.ocrText}\n\n${leftOut.text}`.trim(), lines, summary: summarizeOcr(lines), leftOut: null },
+    });
+  }
+
+  // Next to the Check button while checking text, so a save failure is seen where the text is.
+  const errorNearCheck = state.step === "review" || state.step === "paste";
+  const errorAlert = error && (
+    <p role="alert" className={formAlertClass}>
+      {error}
+    </p>
+  );
 
   return (
     <div className="space-y-5">
@@ -192,11 +241,7 @@ export function LabelCapture() {
         </p>
       )}
 
-      {error && (
-        <p role="alert" className={formAlertClass}>
-          {error}
-        </p>
-      )}
+      {!errorNearCheck && errorAlert}
 
       {state.step === "start" && (
         <div className="space-y-5 desk:grid desk:grid-cols-2 desk:items-start desk:gap-5 desk:space-y-0">
@@ -285,6 +330,7 @@ export function LabelCapture() {
               <p className="text-[15px] leading-snug text-ink">
                 Drag the box around just the ingredients list. Leave out pictures and other text.
               </p>
+              <p className="mt-2 text-[15px] font-bold leading-snug text-ink">{CROP_TIP}</p>
               <p className="mt-2 hidden text-sm text-muted desk:block">
                 Arrow keys move the box; Shift and arrow keys resize it.
               </p>
@@ -354,10 +400,14 @@ export function LabelCapture() {
                 setTextChecked(false);
               }}
             />
+            {state.read.leftOut && (
+              <LeftOutTable text={state.read.leftOut.text} onAddBack={() => addLeftOutBack(state.read)} disabled={pending} />
+            )}
             {isLowConfidence(state.read) && (
               <TextCheckedBox checked={textChecked} onChange={setTextChecked} disabled={pending || text.trim() === ""} />
             )}
             <div className="space-y-3">
+              {errorAlert}
               <button
                 type="button"
                 onClick={() =>
@@ -415,6 +465,7 @@ export function LabelCapture() {
             autoFocus
           />
           <div className="space-y-3">
+            {errorAlert}
             <button
               type="button"
               onClick={() => submit({ source: "paste", text })}
@@ -472,6 +523,27 @@ function PhotoReview({ read }: { read: Read }) {
           </ul>
         </>
       )}
+    </div>
+  );
+}
+
+/** A nutrition table left out of the text: shown, never hidden, and can be added back. */
+function LeftOutTable({ text, onAddBack, disabled }: { text: string; onAddBack: () => void; disabled: boolean }) {
+  return (
+    <div className="glass space-y-3 rounded-card p-5">
+      <p className="text-[15px] leading-snug text-ink">
+        We left out what looks like a nutrition table. If it has ingredients or allergy advice, add it back.
+      </p>
+      <details className="group">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-sm font-bold text-primary-ink [&::-webkit-details-marker]:hidden">
+          Show what was left out
+          <ChevronRightIcon className="size-5 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+        </summary>
+        <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted">{text}</p>
+      </details>
+      <button type="button" onClick={onAddBack} disabled={disabled} className={tertiaryButtonClass}>
+        Add it back to the text
+      </button>
     </div>
   );
 }

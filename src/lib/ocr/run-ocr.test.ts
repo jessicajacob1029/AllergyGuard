@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // A text reader that never becomes ready: what Tesseract.js does when its
 // WebAssembly can't start inside the worker (seen with the page CSP, 2026-11-03).
 const createWorker = vi.hoisted(() => vi.fn(() => new Promise(() => {})));
-vi.mock("tesseract.js", () => ({ createWorker, OEM: { LSTM_ONLY: 1 } }));
+vi.mock("tesseract.js", () => ({ createWorker, OEM: { LSTM_ONLY: 1 }, PSM: { AUTO: "3" } }));
 
 import { TextTooSmallError } from "./crop";
 import { readLabelPhoto, WORKER_START_TIMEOUT_MS } from "./run-ocr";
@@ -54,11 +54,13 @@ describe("readLabelPhoto: the text reader doesn't start", () => {
 /** A Tesseract result with one line per height (px), all reading `text`. */
 function result(heights: number[], text = "INGREDIENTS: Wheat flour, sugar, milk solids", page = 85) {
   const lines = heights.map((h) => ({ text, confidence: page, bbox: { y0: 0, y1: h } }));
-  return { data: { text: lines.map((l) => l.text).join("\n"), confidence: heights.length ? page : 0, blocks: [{ paragraphs: [{ lines }] }] } };
+  const blockText = lines.map((l) => l.text).join("\n");
+  return { data: { text: blockText, confidence: heights.length ? page : 0, blocks: [{ text: blockText, paragraphs: [{ lines }] }] } };
 }
 
 describe("readLabelPhoto: text too small to read (2026-11-11)", () => {
   let recognize: ReturnType<typeof vi.fn>;
+  let setParameters: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     vi.useRealTimers();
@@ -73,7 +75,10 @@ describe("readLabelPhoto: text too small to read (2026-11-11)", () => {
         }) as unknown as CanvasRenderingContext2D,
     );
     recognize = vi.fn();
-    createWorker.mockImplementationOnce(() => Promise.resolve({ recognize, terminate: vi.fn(async () => {}) }) as never);
+    setParameters = vi.fn(async () => ({}));
+    createWorker.mockImplementationOnce(
+      () => Promise.resolve({ recognize, setParameters, terminate: vi.fn(async () => {}) }) as never,
+    );
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -100,6 +105,54 @@ describe("readLabelPhoto: text too small to read (2026-11-11)", () => {
     const out = await readLabelPhoto(png(), () => {});
     expect(out.text).toContain("INGREDIENTS: Wheat flour, sugar, milk solids");
     expect(out.lines.map((l) => l.height)).toEqual([17, 16, 16]);
+  });
+
+  it("reads with automatic layout (PSM 3), so side-by-side columns are separate blocks", async () => {
+    recognize.mockResolvedValueOnce(result([32, 30]));
+    await readLabelPhoto(png(), () => {});
+    expect(setParameters).toHaveBeenCalledWith({ tessedit_pageseg_mode: "3" });
+    expect(setParameters.mock.invocationCallOrder[0]).toBeLessThan(recognize.mock.invocationCallOrder[0]);
+  });
+
+  it("a nutrition table block is left out of the text and returned separately", async () => {
+    const line = (text: string) => ({ text, confidence: 90, bbox: { y0: 0, y1: 24 } });
+    recognize.mockResolvedValueOnce({
+      data: {
+        text: "",
+        confidence: 90,
+        blocks: [
+          { text: "INGREDIENTS: Wheat flour, sugar, milk solids\n", paragraphs: [{ lines: [line("INGREDIENTS: Wheat flour, sugar, milk solids")] }] },
+          { text: "NUTRITIONAL INFORMATION\n", paragraphs: [{ lines: [line("NUTRITIONAL INFORMATION")] }] },
+        ],
+      },
+    });
+    const out = await readLabelPhoto(png(), () => {});
+    expect(out.text).toBe("INGREDIENTS: Wheat flour, sugar, milk solids");
+    expect(out.lines).toHaveLength(1);
+    expect(out.leftOut?.text).toBe("NUTRITIONAL INFORMATION");
+  });
+
+  it("a short junk line can't make tiny text look big enough (letter-weighted size)", async () => {
+    recognize.mockResolvedValueOnce({
+      data: {
+        text: "",
+        confidence: 36,
+        blocks: [
+          {
+            text: "x",
+            paragraphs: [
+              {
+                lines: [
+                  { text: "CAEDENTE Reed asi fea uni, eg ace vous Baie i wi 45), Fe a1 es", confidence: 37, bbox: { y0: 0, y1: 6 } },
+                  { text: "Epis igre ment rr rr ==", confidence: 32, bbox: { y0: 0, y1: 17 } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    await expect(readLabelPhoto(png(), () => {})).rejects.toBeInstanceOf(TextTooSmallError);
   });
 
   it("text tall enough: one read, unchanged", async () => {

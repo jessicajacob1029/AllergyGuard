@@ -35,6 +35,7 @@ writeFileSync(
   entry,
   [
     `export { cropToPixels, enlargeScale, scaleFor, tooSmallToRead } from ${JSON.stringify(join(root, "src/lib/ocr/crop.ts"))};`,
+    `export { collectBlocks, textLineHeight } from ${JSON.stringify(join(root, "src/lib/ocr/blocks.ts"))};`,
     `export { preprocess } from ${JSON.stringify(join(root, "src/lib/ocr/preprocess.ts"))};`,
     `export { summarizeOcr } from ${JSON.stringify(join(root, "src/lib/ocr/summary.ts"))};`,
     `export { prepareOcrText } from ${JSON.stringify(join(root, "src/lib/ocr/prepare-text.ts"))};`,
@@ -59,6 +60,8 @@ const dir = args.find((a) => !a.startsWith("--"));
 if (!dir) throw new Error("usage: node scripts/measure-ocr-lines.mjs <folder with cases.json> [--boost] [--json out.json]");
 const boost = args.includes("--boost");
 const jsonOut = args.includes("--json") ? args[args.indexOf("--json") + 1] : null;
+// Page layout mode: the app uses 3 (automatic layout) since 2026-11-11; "--psm 6" gives the old single block.
+const psm = args.includes("--psm") ? args[args.indexOf("--psm") + 1] : "3";
 const cases = JSON.parse(readFileSync(join(dir, "cases.json"), "utf8"));
 
 const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -76,7 +79,6 @@ function lev(a, b) {
   return d[b.length];
 }
 const accuracy = (got, exp) => Math.max(0, 1 - lev(norm(got), norm(exp)) / norm(exp).length);
-const median = (xs) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : 0);
 
 const PROFILE = [
   { kind: "predefined", code: "milk" },
@@ -88,6 +90,7 @@ const worker = await createWorker("eng", 1, {
   langPath: join(root, "node_modules/@tesseract.js-data/eng/4.0.0_best_int"),
   cacheMethod: "none",
 });
+await worker.setParameters({ tessedit_pageseg_mode: psm });
 
 async function read(file, crop, scale) {
   const w = Math.max(1, Math.round(crop.width * scale));
@@ -102,10 +105,19 @@ async function read(file, crop, scale) {
   const g = app.preprocess(new Uint8ClampedArray(data), info.width, info.height, { contrast: false, sharpen: true, threshold: boost });
   const png = await sharp(Buffer.from(g.data), { raw: { width: g.width, height: g.height, channels: 1 } }).png().toBuffer();
   const { data: r } = await worker.recognize(png, {}, { text: true, blocks: true });
-  const lines = (r.blocks ?? []).flatMap((b) =>
-    b.paragraphs.flatMap((p) => p.lines.map((l) => ({ text: l.text.trim(), confidence: l.confidence, height: l.bbox.y1 - l.bbox.y0 }))),
-  );
-  return { scale, size: `${w}×${h}`, text: r.text.trim(), lines, page: r.confidence, medianLineHeight: median(lines.map((l) => l.height)) };
+  const got = app.collectBlocks(r.blocks ?? []);
+  const allLines = [...got.lines, ...(got.leftOut?.lines ?? [])];
+  return {
+    scale,
+    size: `${w}×${h}`,
+    text: got.text,
+    lines: got.lines,
+    leftOut: got.leftOut?.text ?? null,
+    found: allLines.length,
+    page: r.confidence,
+    medianLineHeight: app.textLineHeight(allLines),
+    blocks: (r.blocks ?? []).length,
+  };
 }
 
 const report = [];
@@ -123,7 +135,7 @@ for (const c of cases) {
   if (!tooSmall && bigger !== null) {
     second = await read(file, crop, bigger);
     tooSmall =
-      (first.lines.length === 0 && second.lines.length === 0) ||
+      (first.found === 0 && second.found === 0) ||
       app.tooSmallToRead(second.medianLineHeight, second.scale, second.scale);
     if (second.page >= first.page) kept = second;
   }
@@ -139,7 +151,7 @@ for (const c of cases) {
     label: c.label ?? c.file,
     file: c.file,
     crop: c.crop ? crop : "whole photo",
-    reads: [first, second].filter(Boolean).map((r) => ({ size: r.size, page: Math.round(r.page), medianLine: r.medianLineHeight, kept: r === kept })),
+    reads: [first, second].filter(Boolean).map((r) => ({ size: r.size, page: Math.round(r.page), medianLine: r.medianLineHeight, blocks: r.blocks, kept: r === kept })),
     lines: kept.lines.map((l) => ({ conf: Math.round(l.confidence), height: l.height, text: l.text })),
     lowest: summary.confidence,
     unclear: summary.unclearLines.length,
@@ -148,12 +160,14 @@ for (const c of cases) {
     verdictTicked: verdict(true),
     text,
     ocrText: kept.text,
+    leftOut: kept.leftOut,
   };
   report.push(row);
 
   console.log(`\n=== ${row.label}  (${row.crop === "whole photo" ? "whole photo" : `crop ${crop.width}×${crop.height} at ${crop.left},${crop.top}`})`);
-  console.log(`reads: ${row.reads.map((r) => `${r.size} page ${r.page} median line ${r.medianLine}px${r.kept ? " (kept)" : ""}`).join("  |  ")}`);
+  console.log(`reads: ${row.reads.map((r) => `${r.size} page ${r.page} median line ${r.medianLine}px ${r.blocks} block(s)${r.kept ? " (kept)" : ""}`).join("  |  ")}`);
   for (const l of row.lines) console.log(`  ${String(l.conf).padStart(3)}  ${String(l.height).padStart(3)}px  ${l.text}`);
+  if (row.leftOut) console.log(`  left out (nutrition table): ${JSON.stringify(row.leftOut)}`);
   console.log(
     `lowest counted line ${row.lowest} · unclear (<${app.DEFAULT_MIN_OCR_CONFIDENCE}) ${row.unclear}/${row.lines.length}` +
       (row.accuracy === null ? "" : ` · accuracy ${row.accuracy}%`) +

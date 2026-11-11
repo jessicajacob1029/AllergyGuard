@@ -114,3 +114,7 @@ export function checkLabelText(input: LabelCheckInput, allergens: readonly Check
     ? checkAllergens(input.text, allergens, { ocrConfidence: input.ocrConfidence, incomplete })
     : checkAllergens(input.text, allergens, { incomplete });
 }
+
+/** A check that worked but couldn't be saved (or didn't reach the server). The text stays in the box. */
+export const SAVE_FAILED =
+  "We couldn't save your result. Your text is still here: check your connection, then tap Check ingredients again.";

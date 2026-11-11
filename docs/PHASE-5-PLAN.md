@@ -88,6 +88,51 @@ Verdicts updated 2026-11-04, after the two rules below.
     the box, or use Paste text instead.", with a Paste text button. No junk text is shown.
 - The size can't be known before one read, so one quick read at full size always runs.
 
+## Decided 2026-11-11: columns (automatic layout)
+
+- Phone test: a Patanjali label with ingredients on the left and a nutrition table on the right was read straight
+  across ("58.3%, Sugar, Edible Vegetable | NUTRITIONAL INFORMATION").
+- Cause: tesseract.js sets no layout mode, so Tesseract's library default applies: **PSM 6, one single block**
+  (same output as an explicit `--psm 6`). Now `readLabelPhoto()` sets **PSM 3 (automatic layout)**, so columns come
+  back as separate blocks, joined as separate paragraphs.
+- **Nutrition table left out** (`collectBlocks()` in `src/lib/ocr/blocks.ts`):
+  - A block is left out if it has no "ingredients", "contains", "allergy/allergen", "may contain", "traces",
+    "factory", "facility" or "सामग्री", **and** it is either a nutrition heading, or at least half its lines are a
+    nutrient with an amount in g, mg, mcg, kcal or kJ. "%" doesn't count, as ingredient lists give shares in %.
+  - A block mixing table rows and ingredients (Walkers, whole photo) stays. If nothing with letters would be left,
+    nothing is left out, and the no-ingredients rule makes it Caution.
+  - Never silent: the review step says a table was left out, shows it, and has "Add it back to the text". Added back,
+    its lines count in the confidence again.
+  - The never-weaker corpus passes with a table next to every Unsafe text, also with every line in its own block.
+- **Text size** for the too-small check is now the median line height weighted by letters and digits, so a short
+  junk line can't decide it. Under PSM 3, the 3–4 px crop had a 33 px junk line.
+- Measured (`node scripts/measure-ocr-lines.mjs <folder> --psm 6|3`; the script now uses PSM 3 by default):
+
+| Image | PSM 6 (before) | PSM 3 (now) |
+|---|---|---|
+| Two columns (test label) | accuracy 24%, Unsafe | **100%**, Unsafe, table left out |
+| 1 Nutrition panel | Caution | Caution (part of the table left out) |
+| 2 Walkers crop | 99%, Caution | 99%, Caution ("handles:" joins "Milk, Wheat…" directly) |
+| 2 Walkers whole | Caution | Caution (table rows left out) |
+| 3 Ojas crop | 99%, Safe | 99%, Safe |
+| 3 Ojas whole | Caution, ticked Safe | Caution, ticked Safe |
+| 4 Corn chips crop | 90%, Unsafe | 89%, Unsafe |
+| 4 Corn chips whole | Unsafe | Unsafe |
+| 5 Tiny blurry | Caution | Caution |
+| 3–4 px packet (whole and crop) | too small | too small |
+| 7 px and 11 px packets | Unsafe | Unsafe |
+
+  No verdict changed. One small change: the 11 px crop now has one junk line (24), so it shows "not read clearly";
+  still Unsafe.
+
+## Decided 2026-11-11: save failures
+
+- The save failed because `scans.text_checked` wasn't live yet; the user has now run the migration (recorded in the
+  history).
+- On a failed save the text stays in the box. The message ("We couldn't save your result. Your text is still here:
+  check your connection, then tap Check ingredients again.") is shown above the Check button. A check that never
+  reaches the server (network down) shows the same message instead of the error page.
+
 ## Open questions for the user (2026-11-03)
 
 1. **The threshold and rule** (the user writes it in `summarizeOcr()`), after the phone photos are measured.

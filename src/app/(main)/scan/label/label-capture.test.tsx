@@ -10,10 +10,11 @@ const readLabelPhoto = vi.hoisted(() => vi.fn());
 vi.mock("./actions", () => ({ checkLabel }));
 vi.mock("@/lib/ocr/run-ocr", () => ({ readLabelPhoto }));
 
-import { LabelCapture, PASTE_TIP, TEXT_CHECKED_LABEL, TEXT_TOO_SMALL } from "./label-capture";
+import { SAVE_FAILED } from "@/lib/ocr/check-label";
+import { CROP_TIP, LabelCapture, PASTE_TIP, TEXT_CHECKED_LABEL, TEXT_TOO_SMALL } from "./label-capture";
 
 /** What the review step needs. */
-type FakeOcr = { text: string; lines: OcrLine[] };
+type FakeOcr = { text: string; lines: (OcrLine & { height?: number })[]; leftOut?: { text: string; lines: (OcrLine & { height: number })[] } | null };
 
 const CLEAR: FakeOcr = {
   text: "INGREDIENTS: Sugar, cocoa butter,\nmilk powder. May contain traces of\npeanuts. |",
@@ -171,11 +172,44 @@ describe("LabelCapture: review", () => {
     expect(button("Check ingredients").disabled).toBe(true);
   });
 
-  it("shows a Server Action error", async () => {
-    checkLabel.mockResolvedValue({ error: "We checked the label but couldn't save the result. Try again." });
+  it("a save failure says what to do, next to the button, and keeps the edited text for a retry", async () => {
+    checkLabel.mockResolvedValueOnce({ error: SAVE_FAILED }).mockResolvedValueOnce(undefined);
     const user = await toReview(CLEAR);
+    fireEvent.change(textBox(), { target: { value: "Ingredients: Sugar, cocoa butter, whey" } });
     await user.click(button("Check ingredients"));
-    expect((await screen.findByRole("alert")).textContent).toContain("couldn't save the result");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      "We couldn't save your result. Your text is still here: check your connection, then tap Check ingredients again.",
+    );
+    // Shown right above the Check button, where the user is.
+    expect(alert.nextElementSibling).toBe(button("Check ingredients"));
+    expect(textBox().value).toBe("Ingredients: Sugar, cocoa butter, whey");
+    await user.click(button("Check ingredients"));
+    expect(checkLabel).toHaveBeenCalledTimes(2);
+    expect(checkLabel.mock.calls[1][0]).toMatchObject({ text: "Ingredients: Sugar, cocoa butter, whey" });
+  });
+
+  it("a check that never reaches the server (network down) keeps the text too", async () => {
+    checkLabel.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = await toReview(CLEAR);
+    fireEvent.change(textBox(), { target: { value: "Ingredients: Sugar, salt, milk" } });
+    await user.click(button("Check ingredients"));
+    expect((await screen.findByRole("alert")).textContent).toBe(SAVE_FAILED);
+    expect(textBox().value).toBe("Ingredients: Sugar, salt, milk");
+    expect(button("Check ingredients").disabled).toBe(false);
+    errorLog.mockRestore();
+  });
+
+  it("pasted text is kept after a save failure as well", async () => {
+    checkLabel.mockResolvedValueOnce({ error: SAVE_FAILED });
+    const user = userEvent.setup();
+    render(<LabelCapture />);
+    await user.click(button(/Paste text instead/));
+    fireEvent.change(textBox(), { target: { value: "Sugar, cocoa butter, salt" } });
+    await user.click(button("Check ingredients"));
+    expect((await screen.findByRole("alert")).textContent).toBe(SAVE_FAILED);
+    expect(textBox().value).toBe("Sugar, cocoa butter, salt");
   });
 
   it("Adjust the box goes back to the crop step with the same photo", async () => {
@@ -344,5 +378,55 @@ describe("LabelCapture: text too small to read (2026-11-11)", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("We couldn't read this photo. Try again, or take a new photo.");
     expect(screen.queryByRole("button", { name: "Paste text instead" })).toBeNull();
     errorLog.mockRestore();
+  });
+});
+
+describe("LabelCapture: columns and the nutrition table (2026-11-11)", () => {
+  it("the crop step says to box only the ingredients, not the nutrition table", async () => {
+    await toCrop();
+    expect(screen.getByText("Box only the ingredients, not the nutrition table.")).toBeTruthy();
+    expect(CROP_TIP).toBe("Box only the ingredients, not the nutrition table.");
+  });
+
+  const WITH_TABLE: FakeOcr = {
+    text: "INGREDIENTS: Refined Wheat Flour, Sugar,\nMilk Solids (2%), Salt.",
+    lines: [
+      { text: "INGREDIENTS: Refined Wheat Flour, Sugar,", confidence: 95, height: 21 },
+      { text: "Milk Solids (2%), Salt.", confidence: 94, height: 21 },
+    ],
+    leftOut: {
+      text: "NUTRITIONAL INFORMATION\nEnergy 480 kcal\nSaturated Fat 9.2 g",
+      lines: [
+        { text: "NUTRITIONAL INFORMATION", confidence: 96, height: 16 },
+        { text: "Energy 480 kcal", confidence: 92, height: 21 },
+        { text: "Saturated Fat 9.2 g", confidence: 40, height: 21 },
+      ],
+    },
+  };
+
+  it("shows what was left out, and can add it back (with its confidence)", async () => {
+    const user = await toReview(WITH_TABLE);
+    expect(textBox().value).toBe("INGREDIENTS: Refined Wheat Flour, Sugar,\nMilk Solids (2%), Salt.");
+    expect(screen.getByText(/We left out what looks like a nutrition table/)).toBeTruthy();
+    expect(screen.getByText(/Energy 480 kcal/)).toBeTruthy();
+    // The table's weak line doesn't count while it's left out.
+    expect(screen.queryByText(/weren't read clearly/)).toBeNull();
+
+    await user.click(button("Add it back to the text"));
+    expect(textBox().value).toBe(
+      "INGREDIENTS: Refined Wheat Flour, Sugar,\nMilk Solids (2%), Salt.\n\nNUTRITIONAL INFORMATION\nEnergy 480 kcal\nSaturated Fat 9.2 g",
+    );
+    expect(screen.queryByRole("button", { name: "Add it back to the text" })).toBeNull();
+    expect(screen.getByText(/weren't read clearly/)).toBeTruthy();
+
+    checkLabel.mockResolvedValue(undefined);
+    await user.click(button("Check ingredients"));
+    expect(checkLabel.mock.calls[0][0]).toMatchObject({ ocrConfidence: 40 });
+    expect(checkLabel.mock.calls[0][0].ocrText).toContain("NUTRITIONAL INFORMATION");
+  });
+
+  it("no left-out note when nothing was left out", async () => {
+    await toReview(CLEAR);
+    expect(screen.queryByText(/We left out/)).toBeNull();
   });
 });

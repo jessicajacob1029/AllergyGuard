@@ -4,9 +4,9 @@
 // this runs (like @zxing/browser in Phase 4), and its files come from our own
 // site (public/tesseract/, copied by scripts/copy-tesseract.mjs), not a CDN.
 import { cropToPixels, enlargeScale, scaleFor, TextTooSmallError, tooSmallToRead, WHOLE_PHOTO, type CropRect } from "./crop";
+import { collectBlocks, textLineHeight, type BlockText, type OcrLineDetail } from "./blocks";
 import { readJpegInfo, swapsSides } from "./jpeg-info";
 import { grayToRgba, preprocess, type PreprocessSteps } from "./preprocess";
-import type { OcrLine } from "./summary";
 
 export type OcrProgress =
   /** Downloading / starting the text reader (first time: about 4 MB). */
@@ -14,11 +14,13 @@ export type OcrProgress =
   /** Reading the photo, 0–1. `pass` 2 is the enlarged second read. */
   | { stage: "reading"; progress: number; pass: 1 | 2 };
 
-export type OcrLineDetail = OcrLine & { height: number };
+export type { OcrLineDetail } from "./blocks";
 
 export type OcrOutput = {
   text: string;
   lines: OcrLineDetail[];
+  /** Blocks that look like a nutrition table, left out of `text`; null if none. */
+  leftOut: BlockText | null;
 };
 
 type CropPixels = { left: number; top: number; width: number; height: number };
@@ -145,8 +147,6 @@ function renderCrop(up: Upright, crop: CropPixels, scale: number, steps: Preproc
   return canvas;
 }
 
-const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : 0);
-
 /**
  * Reads the text on a label photo. The worker is always shut down afterwards
  * (memory on phones), and straight away if `signal` aborts. Rejects with
@@ -159,7 +159,7 @@ export async function readLabelPhoto(
   options: ReadOptions = {},
 ): Promise<OcrOutput> {
   onProgress({ stage: "loading" });
-  const [up, { createWorker, OEM }] = await Promise.all([decodeUpright(photo), import("tesseract.js")]);
+  const [up, { createWorker, OEM, PSM }] = await Promise.all([decodeUpright(photo), import("tesseract.js")]);
   try {
     signal?.throwIfAborted();
     const crop = cropToPixels(options.crop ?? WHOLE_PHOTO, up.width, up.height);
@@ -186,20 +186,20 @@ export async function readLabelPhoto(
     const stop = () => void worker.terminate();
     signal?.addEventListener("abort", stop, { once: true });
     try {
+      // Automatic layout (2026-11-11). The library default is one single block,
+      // which reads side-by-side columns straight across ("58.3%, Sugar, Edible
+      // Vegetable | NUTRITIONAL INFORMATION").
+      await worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO });
       const read = async (scale: number) => {
         const canvas = renderCrop(up, crop, scale, steps);
         signal?.throwIfAborted();
         const { data } = await worker.recognize(canvas, {}, { text: true, blocks: true });
         signal?.throwIfAborted();
-        const lines: OcrLineDetail[] = [];
-        for (const block of data.blocks ?? []) {
-          for (const paragraph of block.paragraphs) {
-            for (const line of paragraph.lines) {
-              lines.push({ text: line.text.trim(), confidence: line.confidence, height: line.bbox.y1 - line.bbox.y0 });
-            }
-          }
-        }
-        return { scale, text: data.text.trim(), lines, page: data.confidence, medianLineHeight: median(lines.map((l) => l.height)) };
+        const blocks = data.blocks ?? [];
+        const collected = collectBlocks(blocks);
+        // Text size from every line, left-out blocks included: it's a property of the photo.
+        const allLines = [...collected.lines, ...(collected.leftOut?.lines ?? [])];
+        return { scale, ...collected, page: data.confidence, medianLineHeight: textLineHeight(allLines), found: allLines.length };
       };
 
       // Crop first, then scale: full size unless the crop is over the limits.
@@ -213,13 +213,13 @@ export async function readLabelPhoto(
         // The text came out too small (or wasn't found): read it again enlarged, keep the better read.
         pass = 2;
         const second = await read(bigger);
-        const nothingFound = first.lines.length === 0 && second.lines.length === 0;
+        const nothingFound = first.found === 0 && second.found === 0;
         if (nothingFound || tooSmallToRead(second.medianLineHeight, second.scale, second.scale)) {
           throw new TextTooSmallError();
         }
         if (second.page >= first.page) kept = second;
       }
-      return { text: kept.text, lines: kept.lines };
+      return { text: kept.text, lines: kept.lines, leftOut: kept.leftOut };
     } finally {
       signal?.removeEventListener("abort", stop);
       await worker.terminate().catch(() => {});

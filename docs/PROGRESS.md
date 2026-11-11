@@ -335,6 +335,16 @@ Built on branch `phase-6` (pushed to the fork only), merged into the fork's `mai
 
 ## Phase 5: Ingredient label photo
 **2026-11-03, finishing round:** see `docs/PHASE-5-PLAN.md` (decisions, measurements, open questions).
+- **2026-11-11, phone test 2 (Patanjali, ingredients beside a nutrition table):**
+  - **Save failed** ("couldn't save the result"): the user ran `20261103010000_text_checked.sql` again in the SQL
+    Editor. Checked read-only: `scans.text_checked` (boolean, not null, default false) and `scans_text_checked_check`
+    are live. A test photo row with the tick was accepted inside a transaction that was then undone. No photo or
+    paste scan had saved since 2026-10-28. **Recorded in the migration history** (`20261103010000`, `text_checked`).
+  - **Columns:** Tesseract ran in its library default, one single block (PSM 6), so columns were read straight
+    across. Now automatic layout (PSM 3). Blocks that are clearly a nutrition table are left out of the text, shown
+    on the review step, and can be added back. Crop tip: "Box only the ingredients, not the nutrition table."
+  - **Save failures keep the text:** the message says what to do, sits above the Check button, and a check that
+    never reaches the server no longer replaces the page.
 - **2026-11-11, phone test feedback:** a small whole-packet photo (Britannia Milk Bikis, ~570×700, ingredients 3–4 px
   tall) couldn't be read. Text that small isn't found at all at full size, so the enlarged re-read never ran. Now a
   read that finds nothing is also re-read enlarged. If the lines would still be under 14 px enlarged, the app skips the
@@ -344,7 +354,7 @@ Built on branch `phase-6` (pushed to the fork only), merged into the fork's `mai
   line with letters or digits, border/symbol lines ignored; tune it after the phone test. Checks: build, 1422 tests,
   lint, app and functions type checks; precache has no Tesseract files. **Offline `/emergency` passed** at 390 and
   1440 px with the network fully cut (seeded test card, `tel:` link, no sideways scroll). `text_checked` migration
-  run by the user (2026-11-04). Pushed to the fork's `phase-5` (`6367a9f`). Preview:
+  run by the user (2026-11-04; see 2026-11-11 above: it wasn't live until then). Pushed to the fork's `phase-5` (`6367a9f`). Preview:
   `https://allergy-guard-git-phase-5-j-deploys.vercel.app` (behind Vercel Deployment Protection). Next: the user's
   phone test.
 - Merged the fork's `main` into `phase-5` (7 conflicts: scan tile, scan result page, `VerdictView` and its tests,

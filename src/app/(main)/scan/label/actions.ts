@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { checkLabelText, parseLabelCheckInput } from "@/lib/ocr/check-label";
+import { checkLabelText, parseLabelCheckInput, SAVE_FAILED } from "@/lib/ocr/check-label";
 import { toLabelScanInsert, toPasteScanInsert } from "@/lib/products/scan-record";
 import { loadOwnProfile } from "@/lib/profile/load";
 import { createClient } from "@/lib/supabase/server";
@@ -41,7 +41,7 @@ export async function checkLabel(value: unknown): Promise<CheckLabelResult> {
   const { data: saved, error } = await supabase.from("scans").insert(row).select("id").single();
   if (error || !saved) {
     console.error("Could not save label scan", error);
-    return { error: "We checked the label but couldn't save the result. Try again." };
+    return { error: SAVE_FAILED };
   }
   redirect(`/scans/${saved.id}`);
 }
