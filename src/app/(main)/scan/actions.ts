@@ -5,7 +5,7 @@ import { checkAllergens } from "@/lib/allergen/check";
 import { normalizeBarcode, validateBarcode } from "@/lib/products/barcode";
 import { fetchProduct } from "@/lib/products/open-food-facts";
 import { toScanInsert, type ScanInput } from "@/lib/products/scan-record";
-import { loadOwnProfile } from "@/lib/profile/load";
+import { loadSelectedProfile } from "@/lib/profile/selected-person";
 import { createClient } from "@/lib/supabase/server";
 
 export type CheckBarcodeResult = { error: string };
@@ -31,7 +31,7 @@ export async function checkBarcode(rawBarcode: string, input: ScanInput): Promis
   const { data } = await supabase.auth.getClaims();
   if (!data?.claims) redirect("/login?next=/scan");
 
-  const bundle = await loadOwnProfile(supabase);
+  const { bundle } = await loadSelectedProfile(supabase);
   if (!bundle || bundle.profile.onboarding_completed_at === null) redirect("/onboarding");
 
   const lookup = await fetchProduct(barcode);

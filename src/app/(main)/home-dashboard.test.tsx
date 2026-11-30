@@ -10,6 +10,7 @@ const bundle: ProfileBundle = {
   profile: {
     id: "p1",
     name: "Priya",
+    is_self: true,
     disclaimer_accepted_at: "2026-10-01T00:00:00Z",
     onboarding_step: 6,
     onboarding_completed_at: "2026-10-01T00:00:00Z",

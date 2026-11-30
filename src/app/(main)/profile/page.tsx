@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { APP_NAME } from "@/lib/constants";
-import { loadContacts, loadOwnProfile } from "@/lib/profile/load";
+import { loadContacts } from "@/lib/profile/load";
+import { loadSelectedProfile } from "@/lib/profile/selected-person";
 import { loadReminderSettings } from "@/lib/reminders/settings";
 import { createClient } from "@/lib/supabase/server";
 import { ProfileView } from "./profile-view";
@@ -15,7 +16,7 @@ export default async function ProfilePage() {
   const { data } = await supabase.auth.getClaims();
   if (!data?.claims) redirect("/login?next=/profile");
 
-  const bundle = await loadOwnProfile(supabase);
+  const { bundle, people } = await loadSelectedProfile(supabase);
   if (!bundle || bundle.profile.onboarding_completed_at === null) redirect("/onboarding");
   const [contacts, reminderSettings] = await Promise.all([
     loadContacts(supabase, bundle.profile.id),
@@ -25,6 +26,7 @@ export default async function ProfilePage() {
   return (
     <ProfileView
       bundle={bundle}
+      people={people}
       contacts={contacts}
       reminders={{
         ownerId: data.claims.sub,

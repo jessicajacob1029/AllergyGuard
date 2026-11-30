@@ -5,7 +5,7 @@ import { linkClass, primaryButtonClass, secondaryButtonClass } from "@/component
 import { AppIconTile } from "@/components/ui/icons";
 import { APP_NAME } from "@/lib/constants";
 import { loadScansWithCurrentVerdict } from "@/lib/products/scan-history";
-import { loadOwnProfile } from "@/lib/profile/load";
+import { loadSelectedProfile } from "@/lib/profile/selected-person";
 import { createClient } from "@/lib/supabase/server";
 import { HomeDashboard } from "./home-dashboard";
 
@@ -55,7 +55,7 @@ export default async function Home() {
     );
   }
 
-  const bundle = await loadOwnProfile(supabase);
+  const { bundle } = await loadSelectedProfile(supabase);
   if (!bundle || bundle.profile.onboarding_completed_at === null) redirect("/onboarding");
   const latestScans = await loadScansWithCurrentVerdict(supabase, bundle.profile.id, { limit: 3 });
 
