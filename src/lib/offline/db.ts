@@ -21,14 +21,27 @@ export type EmergencyCard = {
   medications: MedicationRow[];
   /** ISO timestamp of the Supabase read this card was built from. */
   syncedAt: string;
+  /** The account holder's own card (Phase 10). Missing on cards saved before Phase 10. */
+  isSelf?: boolean;
+  /** Order on /emergency after the selected person: "me" first, then as added (Phase 10). */
+  position?: number;
 };
+
+/** Small values /emergency needs offline, e.g. who is selected (Phase 10). */
+export type OfflineSetting = { key: "selectedProfileId"; value: string };
 
 export const OFFLINE_DB_NAME = "allergyguard";
 
 export const offlineDb = new Dexie(OFFLINE_DB_NAME) as Dexie & {
   emergencyCards: EntityTable<EmergencyCard, "profileId">;
+  settings: EntityTable<OfflineSetting, "key">;
 };
 
 offlineDb.version(1).stores({
   emergencyCards: "profileId, ownerId",
+});
+// Phase 10: remembers the selected person, so /emergency can show them first offline.
+offlineDb.version(2).stores({
+  emergencyCards: "profileId, ownerId",
+  settings: "key",
 });

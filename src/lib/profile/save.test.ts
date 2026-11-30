@@ -9,6 +9,7 @@ const { SAVE_ERROR, setPrimaryContact, skipContact } = await import("./save");
 const finished: ProfileRow = {
   id: "p1",
   name: "Sam",
+  is_self: true,
   disclaimer_accepted_at: "2026-10-01T00:00:00Z",
   onboarding_step: 6,
   onboarding_completed_at: "2026-10-01T00:00:00Z",

@@ -26,3 +26,16 @@ export function formatSyncedAt(syncedAt: string, locale?: string, timeZone?: str
     timeZone,
   }).format(new Date(syncedAt));
 }
+
+/**
+ * Order of the cards on /emergency (Phase 10): the selected person first, then
+ * "me", then everyone else as they were added. Cards saved before Phase 10
+ * have no position and keep their stored order after the others.
+ */
+export function orderCards<C extends { profileId: string; isSelf?: boolean; position?: number }>(
+  cards: readonly C[],
+  selectedProfileId: string | null,
+): C[] {
+  const rank = (c: C) => (c.profileId === selectedProfileId ? -2 : c.isSelf ? -1 : (c.position ?? Number.MAX_SAFE_INTEGER));
+  return [...cards].sort((a, b) => rank(a) - rank(b));
+}

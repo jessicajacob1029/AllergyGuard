@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SavedAllergen } from "@/lib/profile/allergen-selection";
-import { formatSyncedAt, sortAllergensForCard } from "./card-format";
+import { formatSyncedAt, orderCards, sortAllergensForCard } from "./card-format";
 
 describe("sortAllergensForCard", () => {
   const a = (id: string, severity: SavedAllergen["severity"]): SavedAllergen => ({
@@ -33,5 +33,26 @@ describe("formatSyncedAt", () => {
     expect(formatSyncedAt("2026-10-03T09:30:00.000Z", "en-GB", "Europe/London")).toBe(
       "3 Oct 2026, 10:30",
     );
+  });
+});
+
+describe("orderCards (Phase 10)", () => {
+  const me = { profileId: "me", isSelf: true, position: 0 };
+  const kid = { profileId: "kid", isSelf: false, position: 1 };
+  const mum = { profileId: "mum", isSelf: false, position: 2 };
+  const old = { profileId: "old" }; // saved before Phase 10
+
+  it("the selected person first, then me, then as added", () => {
+    expect(orderCards([mum, kid, me], "mum").map((c) => c.profileId)).toEqual(["mum", "me", "kid"]);
+    expect(orderCards([mum, kid, me], "kid").map((c) => c.profileId)).toEqual(["kid", "me", "mum"]);
+  });
+
+  it("no selection: me first, then as added", () => {
+    expect(orderCards([mum, kid, me], null).map((c) => c.profileId)).toEqual(["me", "kid", "mum"]);
+  });
+
+  it("a card saved before Phase 10 still shows (last)", () => {
+    expect(orderCards([old, kid], null).map((c) => c.profileId)).toEqual(["kid", "old"]);
+    expect(orderCards([old], null)).toEqual([old]);
   });
 });

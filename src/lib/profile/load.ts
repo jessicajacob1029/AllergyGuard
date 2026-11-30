@@ -3,25 +3,40 @@ import { fromAllergenRow, type SavedAllergen } from "./allergen-selection";
 import type { ContactRow, MedicationRow, ProfileBundle, ProfileRow } from "./types";
 
 export const PROFILE_COLUMNS =
-  "id, name, disclaimer_accepted_at, onboarding_step, onboarding_completed_at";
+  "id, name, is_self, disclaimer_accepted_at, onboarding_step, onboarding_completed_at";
 export const CONTACT_COLUMNS = "id, name, phone, relationship, is_primary";
 export const MEDICATION_COLUMNS = "id, name, dose, expiry_date";
 
 /**
- * Loads the signed-in user's profile and its child rows. Works with the
+ * Loads the signed-in user's OWN profile ("me": `is_self`, set by the database
+ * for an account's first profile, Phase 10) and its child rows. Works with the
  * server or browser client; RLS limits results to profiles the user owns.
- * Until family profiles (Phase 10) the user's first profile is "their" profile.
+ * Pages that work for the selected person use loadActiveProfile() instead.
  */
 export async function loadOwnProfile(supabase: SupabaseClient): Promise<ProfileBundle | null> {
   const { data: profile, error } = await supabase
     .from("profiles")
     .select(PROFILE_COLUMNS)
-    .order("created_at", { ascending: true })
-    .limit(1)
+    .eq("is_self", true)
     .maybeSingle<ProfileRow>();
   if (error) throw error;
   if (!profile) return null;
+  return loadBundleFor(supabase, profile);
+}
 
+/** One person's profile and child rows, by id; null if it isn't one of the user's (RLS). */
+export async function loadProfileBundle(supabase: SupabaseClient, profileId: string): Promise<ProfileBundle | null> {
+  const { data: profile, error } = await supabase
+    .from("profiles")
+    .select(PROFILE_COLUMNS)
+    .eq("id", profileId)
+    .maybeSingle<ProfileRow>();
+  if (error) throw error;
+  if (!profile) return null;
+  return loadBundleFor(supabase, profile);
+}
+
+async function loadBundleFor(supabase: SupabaseClient, profile: ProfileRow): Promise<ProfileBundle> {
   const [allergens, contact, medications] = await Promise.all([
     loadAllergens(supabase, profile.id),
     supabase

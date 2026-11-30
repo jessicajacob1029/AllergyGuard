@@ -5,6 +5,8 @@ import type { SavedAllergen } from "./allergen-selection";
 export type ProfileRow = {
   id: string;
   name: string;
+  /** The account holder's own profile ("me"). Set by the database, never by the app (Phase 10). */
+  is_self: boolean;
   disclaimer_accepted_at: string | null;
   onboarding_step: number;
   onboarding_completed_at: string | null;
@@ -25,7 +27,7 @@ export type MedicationRow = {
   expiry_date: string | null; // YYYY-MM-DD
 };
 
-/** Everything the app needs about the signed-in user's profile. */
+/** Everything the app needs about one person's profile. */
 export type ProfileBundle = {
   profile: ProfileRow;
   allergens: SavedAllergen[];

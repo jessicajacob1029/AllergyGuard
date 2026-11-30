@@ -3,7 +3,9 @@
 // through syncEmergencyCard(), so the card is always a full fresh snapshot.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { loadContacts, loadOwnProfile } from "@/lib/profile/load";
+import { orderCards } from "./card-format";
+import { loadContacts, loadProfileBundle } from "@/lib/profile/load";
+import { loadPeople } from "@/lib/profile/people";
 import type { ContactRow, ProfileBundle } from "@/lib/profile/types";
 import { offlineDb, type EmergencyCard } from "./db";
 
@@ -13,9 +15,12 @@ export function buildEmergencyCard(
   bundle: ProfileBundle,
   contacts: readonly ContactRow[],
   syncedAt: Date,
+  position = 0,
 ): EmergencyCard {
   return {
     profileId: bundle.profile.id,
+    isSelf: bundle.profile.is_self,
+    position,
     ownerId,
     name: bundle.profile.name,
     allergens: [...bundle.allergens],
@@ -28,9 +33,14 @@ export function buildEmergencyCard(
 }
 
 /**
- * Re-reads the signed-in user's profile from Supabase and replaces the card.
- * Also drops cards that belong to anyone else (e.g. a previous user whose
- * session expired without an explicit sign-out).
+ * Re-reads everyone the signed-in user manages from Supabase and replaces
+ * their cards (Phase 10: one card per person, in one transaction). Removes the
+ * cards of people no longer on the account, and cards that belong to anyone
+ * else (e.g. a previous user whose session expired without an explicit
+ * sign-out). A family member whose setup isn't finished gets no card yet.
+ *
+ * `selectedProfileId`, when given, is remembered so /emergency can show that
+ * person first offline; saves that don't know it leave the remembered one.
  *
  * Never throws: a failed mirror must not turn a successful save into an
  * error. It returns false instead, and the next app load retries.
@@ -40,21 +50,33 @@ export function buildEmergencyCard(
  */
 export async function syncEmergencyCard(
   supabase: SupabaseClient,
-  now: () => Date = () => new Date(),
+  { selectedProfileId, now = () => new Date() }: { selectedProfileId?: string | null; now?: () => Date } = {},
 ): Promise<boolean> {
   try {
     const { data } = await supabase.auth.getClaims();
     const ownerId = data?.claims?.sub;
     if (!ownerId) return false;
 
-    const bundle = await loadOwnProfile(supabase);
-    if (!bundle) return false;
-    const contacts = await loadContacts(supabase, bundle.profile.id);
-    const card = buildEmergencyCard(ownerId, bundle, contacts, now());
+    const people = (await loadPeople(supabase)).filter((p) => p.is_self || p.onboarding_completed_at !== null);
+    if (people.length === 0) return false;
+    const syncedAt = now();
+    const cards: EmergencyCard[] = [];
+    for (const [position, person] of people.entries()) {
+      const [bundle, contacts] = await Promise.all([
+        loadProfileBundle(supabase, person.id),
+        loadContacts(supabase, person.id),
+      ]);
+      // Removed between the two reads: leave them out, the next sync settles it.
+      if (bundle) cards.push(buildEmergencyCard(ownerId, bundle, contacts, syncedAt, position));
+    }
+    if (cards.length === 0) return false;
+    const keep = cards.map((c) => c.profileId);
 
-    await offlineDb.transaction("rw", offlineDb.emergencyCards, async () => {
+    await offlineDb.transaction("rw", offlineDb.emergencyCards, offlineDb.settings, async () => {
       await offlineDb.emergencyCards.where("ownerId").notEqual(ownerId).delete();
-      await offlineDb.emergencyCards.put(card);
+      await offlineDb.emergencyCards.where("profileId").noneOf(keep).delete();
+      await offlineDb.emergencyCards.bulkPut(cards);
+      if (selectedProfileId) await offlineDb.settings.put({ key: "selectedProfileId", value: selectedProfileId });
     });
     await requestPersistentStorage();
     return true;
@@ -79,12 +101,27 @@ export async function requestPersistentStorage(): Promise<boolean> {
   }
 }
 
-/** All cards on this device. Reads Dexie only, never the network. */
-export function readEmergencyCards(): Promise<EmergencyCard[]> {
-  return offlineDb.emergencyCards.toArray();
+/**
+ * All cards on this device, the selected person first (Phase 10). Reads Dexie
+ * only, never the network.
+ */
+export async function readEmergencyCards(): Promise<EmergencyCard[]> {
+  const [cards, selected] = await Promise.all([
+    offlineDb.emergencyCards.toArray(),
+    offlineDb.settings.get("selectedProfileId"),
+  ]);
+  return orderCards(cards, selected?.value ?? null);
+}
+
+/** A removed person's card (Phase 10), straight away on this device. */
+export async function deleteEmergencyCard(profileId: string): Promise<void> {
+  await offlineDb.emergencyCards.delete(profileId);
 }
 
 /** Explicit sign-out only (CLAUDE.md + Phase 2 decision): wipes every card. */
-export function clearEmergencyCards(): Promise<void> {
-  return offlineDb.emergencyCards.clear();
+export async function clearEmergencyCards(): Promise<void> {
+  await offlineDb.transaction("rw", offlineDb.emergencyCards, offlineDb.settings, async () => {
+    await offlineDb.emergencyCards.clear();
+    await offlineDb.settings.clear();
+  });
 }

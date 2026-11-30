@@ -49,6 +49,7 @@ export function EmergencyCardView() {
 
   return (
     <div className="mt-6 space-y-12">
+      {state.cards.length > 1 && <JumpToPerson cards={state.cards} />}
       <InstallHint />
       {state.cards.map((card) => (
         <CardDetails key={card.profileId} card={card} />
@@ -57,13 +58,34 @@ export function EmergencyCardView() {
   );
 }
 
+/**
+ * More than one person (Phase 10): a row of names at the top that jump to each
+ * card. Plain in-page links, so they work offline with no script. With one
+ * person this isn't shown, and the page looks exactly as before.
+ */
+function JumpToPerson({ cards }: { cards: readonly EmergencyCard[] }) {
+  return (
+    <nav aria-label="Jump to a person" className="-mx-1 flex flex-wrap gap-2">
+      {cards.map((card) => (
+        <a
+          key={card.profileId}
+          href={`#card-${card.profileId}`}
+          className="flex min-h-11 items-center rounded-full border-2 border-[#b82222] bg-white px-4 text-base font-bold text-[#7b1515] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          {card.name}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 function CardDetails({ card }: { card: EmergencyCard }) {
   const [primary, ...others] = card.contacts;
   const today = todayIso();
 
   return (
-    <article className="space-y-6" aria-labelledby={`card-${card.profileId}`}>
-      <h2 id={`card-${card.profileId}`} className="text-[28px] font-medium leading-tight tracking-[-0.045em] text-[#2a1717]">
+    <article className="scroll-mt-4 space-y-6" aria-labelledby={`card-${card.profileId}`}>
+      <h2 id={`card-${card.profileId}`} className="scroll-mt-4 text-[28px] font-medium leading-tight tracking-[-0.045em] text-[#2a1717]">
         {card.name}
       </h2>
 
