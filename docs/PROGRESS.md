@@ -32,6 +32,9 @@ To resume in a fresh session: run `/clear`, then say "continue from docs/PROGRES
 - [x] Redesign v2 (style from the Figma Make file, see "Redesign v2" below), Google login and the desktop layout:
   merged into the fork's `main` on 2026-10-31 (fast-forward to `197e3b2`) and checked on production
   (see "Merge to the fork's main" below).
+- [ ] Phase 10: Family and caregiver profiles. Built on `phase-10` (2026-11-30, local commits, not pushed). Waiting
+  for: the user to run `20261130000000_family_profiles.sql`, the live two-account RLS test, a push and the preview
+  phone test. See `docs/PHASE-10-PLAN.md`.
 - [ ] Later: dark mode for v2 (dropped from v2 on 2026-10-29; v2 is light only, including `/emergency`).
 - [x] Phase 7: Medication expiry reminders (Web Push + Resend, pg_cron). Built on `phase-7`, email and push tested
   end to end (laptop Chrome and the iPhone Home Screen app), daily job scheduled (08:00 IST), merged into the
