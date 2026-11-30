@@ -266,3 +266,17 @@ describe("secretsMatch", () => {
     expect(secretsMatch(secret, "")).toBe(false);
   });
 });
+
+describe("runReminders: someone the user manages (Phase 10)", () => {
+  it("names them in the push", async () => {
+    const d = fakes([due({ personName: "Aarav" })]);
+    await runReminders(d, TODAY);
+    expect((d.sendPush.mock.calls[0] as unknown[])[1]).toMatchObject({ title: "Aarav's EpiPen expires in 7 days" });
+  });
+
+  it("names them in the email fallback", async () => {
+    const d = fakes([due({ personName: "Aarav", pushEnabled: false })]);
+    await runReminders(d, TODAY);
+    expect((d.sendEmail.mock.calls[0] as unknown[])[1]).toMatchObject({ subject: "Aarav's EpiPen expires in 7 days" });
+  });
+});

@@ -49,3 +49,27 @@ describe("product alert wording", () => {
     expect(e.html).toContain("&quot;x&quot; &amp; &lt;y&gt;");
   });
 });
+
+describe("product alert wording: someone the user manages (Phase 10)", () => {
+  it("says whose allergies changed", () => {
+    expect(alertHeadline(msg({ personName: "Aarav", oldVerdict: "safe", newVerdict: "unsafe" }))).toBe(
+      "Nutella has changed: now Unsafe for Aarav",
+    );
+    expect(alertHeadline(msg({ personName: "Aarav", oldVerdict: "unsafe", newVerdict: "unsafe" }))).toBe(
+      "Nutella has changed: another of Aarav's allergens",
+    );
+  });
+
+  it("a product with no name says who it was scanned for", () => {
+    expect(alertHeadline(msg({ personName: "Aarav", productName: null, oldVerdict: "safe", newVerdict: "caution" }))).toBe(
+      `A product you scanned for Aarav (${msg().barcode}) has changed: now Caution for Aarav`,
+    );
+  });
+
+  it("is unchanged for the user themselves", () => {
+    expect(alertHeadline(msg({ personName: null, oldVerdict: "safe", newVerdict: "unsafe" }))).toBe(
+      "Nutella has changed: now Unsafe for you",
+    );
+    expect(productAlertPush(msg({ personName: "Aarav", oldVerdict: "safe", newVerdict: "unsafe" })).title).toContain("for Aarav");
+  });
+});

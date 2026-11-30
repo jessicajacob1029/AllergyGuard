@@ -24,6 +24,8 @@ export type DueMedication = {
   emailEnabled: boolean;
   pushEnabled: boolean;
   unsubscribeToken: string;
+  /** Phase 10: the person's name when it isn't the account holder's own medication; null for "me". */
+  personName?: string | null;
 };
 
 export type PushDevice = { id: string; endpoint: string; p256dh: string; auth: string };
@@ -134,7 +136,7 @@ export async function runReminders(
       continue;
     }
 
-    const med = { id: due.medicationId, name: due.name, dose: due.dose, expiryDate: due.expiryDate };
+    const med = { id: due.medicationId, name: due.name, dose: due.dose, expiryDate: due.expiryDate, personName: due.personName ?? null };
     let push = "off";
     let delivered = 0;
     if (due.pushEnabled) {

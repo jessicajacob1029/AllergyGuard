@@ -39,6 +39,8 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body, null, 2), { status, headers: { "Content-Type": "application/json" } });
 
 type DueRow = {
+  /** Phase 10 (migration 20261130000000): null for the account holder. */
+  person_name?: string | null;
   watch_id: string;
   profile_id: string;
   owner_id: string;
@@ -57,6 +59,8 @@ type DueRow = {
 };
 
 type RetryRow = {
+  /** Phase 10 (migration 20261130000000): null for the account holder. */
+  person_name?: string | null;
   alert_id: string;
   owner_id: string;
   product_name: string | null;
@@ -153,6 +157,7 @@ Deno.serve(async (req: Request) => {
             incomplete: r.snap_incomplete,
           },
           allergens: r.allergens ?? [],
+          personName: r.person_name ?? null,
           email: r.email,
           emailEnabled: r.email_enabled,
           pushEnabled: r.push_enabled,
@@ -210,6 +215,7 @@ Deno.serve(async (req: Request) => {
           newVerdict: r.new_verdict,
           summary: r.summary,
           explanation: typeof r.result?.explanation === "string" ? r.result.explanation : "",
+          personName: r.person_name ?? null,
           email: r.email,
           emailEnabled: r.email_enabled,
           pushEnabled: r.push_enabled,

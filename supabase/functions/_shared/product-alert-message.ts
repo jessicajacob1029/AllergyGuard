@@ -15,7 +15,11 @@ export type ProductAlertMessage = {
   summary: string;
   /** The new result's plain-language explanation from checkAllergens(). */
   explanation: string;
+  /** Phase 10: whose allergies, when it isn't the account holder ("Aarav"); null or missing = "you". */
+  personName?: string | null;
 };
+
+const personOf = (m: Pick<ProductAlertMessage, "personName">) => m.personName?.trim() || null;
 
 const LABEL: Record<Verdict, string> = { safe: "Safe", caution: "Caution", unsafe: "Unsafe" };
 const RANK: Record<Verdict, number> = { safe: 0, caution: 1, unsafe: 2 };
@@ -23,17 +27,20 @@ const RANK: Record<Verdict, number> = { safe: 0, caution: 1, unsafe: 2 };
 export const DATA_WARNING = "Product data can be wrong: always check the packet.";
 
 /** "Nutella", or "A product you scanned (3017620422003)" when Open Food Facts has no name. */
-export function productLabel(m: Pick<ProductAlertMessage, "productName" | "barcode">): string {
+export function productLabel(m: Pick<ProductAlertMessage, "productName" | "barcode" | "personName">): string {
   const name = m.productName?.trim();
-  return name ? name : `A product you scanned (${m.barcode})`;
+  if (name) return name;
+  const person = personOf(m);
+  return person ? `A product you scanned for ${person} (${m.barcode})` : `A product you scanned (${m.barcode})`;
 }
 
 /** Push title and email subject. */
 export function alertHeadline(m: ProductAlertMessage): string {
   const name = productLabel(m);
+  const person = personOf(m);
   return RANK[m.newVerdict] > RANK[m.oldVerdict]
-    ? `${name} has changed: now ${LABEL[m.newVerdict]} for you`
-    : `${name} has changed: another of your allergens`;
+    ? `${name} has changed: now ${LABEL[m.newVerdict]} for ${person ?? "you"}`
+    : `${name} has changed: another of ${person ? `${person}'s` : "your"} allergens`;
 }
 
 /** 'It now lists milk (in "whey").' */
