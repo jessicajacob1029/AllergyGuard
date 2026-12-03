@@ -21,6 +21,7 @@ const { ContactsSection } = await import("./contacts-section");
 const profile: ProfileRow = {
   id: "p1",
   name: "Test",
+  is_self: true,
   disclaimer_accepted_at: "2026-09-25T10:00:00Z",
   onboarding_step: 6,
   onboarding_completed_at: "2026-09-25T10:05:00Z",

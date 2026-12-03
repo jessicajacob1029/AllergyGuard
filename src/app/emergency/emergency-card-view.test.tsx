@@ -24,6 +24,7 @@ const card: EmergencyCard = {
 afterEach(async () => {
   cleanup();
   await offlineDb.emergencyCards.clear();
+  await offlineDb.settings.clear();
 });
 
 describe("EmergencyCardView", () => {
@@ -60,5 +61,47 @@ describe("EmergencyCardView", () => {
     await offlineDb.emergencyCards.put({ ...card, contacts: [] });
     render(<EmergencyCardView />);
     expect(await screen.findByText("No emergency contact saved.")).toBeTruthy();
+  });
+});
+
+describe("EmergencyCardView: more than one person (Phase 10)", () => {
+  const aarav: EmergencyCard = {
+    ...card,
+    profileId: "p2",
+    name: "Aarav",
+    isSelf: false,
+    position: 1,
+    allergens: [{ id: "a9", kind: "predefined", code: "milk", severity: "severe" }],
+    contacts: [{ id: "c9", name: "Jessica", phone: "+91 98765 00000", relationship: "Mum", is_primary: true }],
+    medications: [],
+  };
+  const sam: EmergencyCard = { ...card, isSelf: true, position: 0 };
+
+  it("one person: no name row, exactly as before", async () => {
+    await offlineDb.emergencyCards.put(sam);
+    render(<EmergencyCardView />);
+    await screen.findByRole("link", { name: /Call Asha/ });
+    expect(screen.queryByRole("navigation", { name: "Jump to a person" })).toBeNull();
+  });
+
+  it("several: the selected person's card first, a row of names that jump to each card, a Call button on each", async () => {
+    await offlineDb.emergencyCards.bulkPut([sam, aarav]);
+    await offlineDb.settings.put({ key: "selectedProfileId", value: "p2" });
+    render(<EmergencyCardView />);
+
+    const nav = await screen.findByRole("navigation", { name: "Jump to a person" });
+    const jumps = [...nav.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
+    expect(jumps).toEqual([
+      ["Aarav", "#card-p2"],
+      ["Sam", "#card-p1"],
+    ]);
+    // Each jump target is that card's heading.
+    expect(document.getElementById("card-p2")?.textContent).toBe("Aarav");
+    expect(document.getElementById("card-p1")?.textContent).toBe("Sam");
+
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual(["Aarav", "Sam"]);
+    expect(screen.getByRole("link", { name: /Call Jessica/ }).getAttribute("href")).toBe("tel:+919876500000");
+    expect(screen.getByRole("link", { name: /Call Asha/ }).getAttribute("href")).toBe("tel:+442079460958");
   });
 });

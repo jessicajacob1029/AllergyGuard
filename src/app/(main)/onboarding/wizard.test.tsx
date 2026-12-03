@@ -20,6 +20,7 @@ const { OnboardingWizard } = await import("./wizard");
 const profile = (step: number, completed = false): ProfileRow => ({
   id: "p1",
   name: "Asha",
+  is_self: true,
   disclaimer_accepted_at: "2026-09-25T10:00:00Z",
   onboarding_step: step,
   onboarding_completed_at: completed ? "2026-09-25T10:05:00Z" : null,

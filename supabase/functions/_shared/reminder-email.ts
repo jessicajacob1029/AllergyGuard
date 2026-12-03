@@ -42,7 +42,7 @@ export function reminderEmail(input: {
     "",
     detail,
     "",
-    `Got a new one? Update the expiry date in your profile: ${profileUrl}`,
+    `Got a new one? Update the expiry date in ${med.personName?.trim() ? `${med.personName.trim()}'s` : "your"} profile: ${profileUrl}`,
     "",
     "AllergyGuard is an aid, not medical advice. Always read the label.",
     "",

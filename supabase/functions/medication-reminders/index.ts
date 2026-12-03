@@ -26,6 +26,8 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body, null, 2), { status, headers: { "Content-Type": "application/json" } });
 
 type DueRow = {
+  /** Phase 10 (migration 20261130000000): null for the account holder's own medication. */
+  person_name?: string | null;
   medication_id: string;
   profile_id: string;
   owner_id: string;
@@ -88,6 +90,7 @@ Deno.serve(async (req: Request) => {
           emailEnabled: r.email_enabled,
           pushEnabled: r.push_enabled,
           unsubscribeToken: r.unsubscribe_token,
+          personName: r.person_name ?? null,
         }),
       );
     },

@@ -6,6 +6,7 @@ import { MarkSeen } from "@/components/scans/mark-seen";
 import { AlertIcon } from "@/components/ui/icons";
 import { LocalTime } from "@/components/ui/local-time";
 import { VerdictPill } from "@/components/verdict/verdict-pill";
+import { loadPeople } from "@/lib/profile/people";
 import { VerdictView } from "@/components/verdict/verdict-view";
 import { APP_NAME } from "@/lib/constants";
 import { UUID } from "@/lib/products/product-alerts";
@@ -33,18 +34,22 @@ export default async function ProductChangePage({ params }: PageProps<"/scans/ch
 
   const { data: alert } = await supabase
     .from("product_alerts")
-    .select("barcode, product_name, brands, old_verdict, new_verdict, summary, result, data_notes, created_at")
+    .select("profile_id, barcode, product_name, brands, old_verdict, new_verdict, summary, result, data_notes, created_at")
     .eq("id", id)
     .maybeSingle();
   if (!alert || !isVerdict(alert.old_verdict) || !isVerdict(alert.new_verdict)) notFound();
   const result = readStoredResult(alert.result);
   if (!result) notFound();
+  // Phase 10: name the person when the account has more than one.
+  const people = await loadPeople(supabase);
+  const checkedFor = people.length > 1 ? (people.find((p) => p.id === alert.profile_id)?.name ?? null) : null;
 
   return (
     <>
       <MarkSeen alertId={id} />
       <VerdictView
         result={result}
+        checkedFor={checkedFor}
         product={{ found: true, name: alert.product_name, brands: alert.brands, barcode: alert.barcode }}
         notes={alert.data_notes ?? []}
         checkedAt={alert.created_at}

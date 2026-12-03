@@ -59,3 +59,27 @@ describe("reminderEmail", () => {
     expect(html).toContain("&lt;b&gt;Pen&lt;/b&gt;");
   });
 });
+
+describe("reminder wording: someone the user manages (Phase 10)", () => {
+  const aarav = { name: "EpiPen Jr", dose: "0.15 mg", expiryDate: "2026-12-01", personName: "Aarav" };
+
+  it("names the person instead of 'Your'", () => {
+    expect(reminderHeadline(aarav, "1d", 1)).toBe("Aarav's EpiPen Jr expires tomorrow");
+    expect(reminderHeadline(aarav, "today", 0)).toBe("Aarav's EpiPen Jr expires today");
+    expect(reminderHeadline(aarav, "7d", 7)).toBe("Aarav's EpiPen Jr expires in 7 days");
+  });
+
+  it("is unchanged for the user's own medication (no name, or null)", () => {
+    expect(reminderHeadline({ ...aarav, personName: null }, "1d", 1)).toBe("Your EpiPen Jr expires tomorrow");
+    expect(reminderHeadline({ ...aarav, personName: undefined }, "1d", 1)).toBe("Your EpiPen Jr expires tomorrow");
+    expect(reminderHeadline({ ...aarav, personName: "  " }, "1d", 1)).toBe("Your EpiPen Jr expires tomorrow");
+  });
+
+  it("the push and the email say whose it is", () => {
+    expect(reminderPush({ ...aarav, id: "m1" }, "1d", 1).title).toBe("Aarav's EpiPen Jr expires tomorrow");
+    const email = reminderEmail({ med: aarav, stage: "1d", daysLeft: 1, appUrl: "https://app.example", unsubscribeToken: "t" });
+    expect(email.subject).toBe("Aarav's EpiPen Jr expires tomorrow");
+    expect(email.text).toContain("Update the expiry date in Aarav's profile");
+    expect(email.html).toContain("Aarav&#39;s EpiPen Jr expires tomorrow");
+  });
+});

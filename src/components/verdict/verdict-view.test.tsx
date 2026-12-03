@@ -86,3 +86,17 @@ describe("VerdictView: an out-of-date label photo (recheckNeeded)", () => {
     expect(screen.getByText("At the time of scanning")).toBeTruthy();
   });
 });
+
+describe("VerdictView: whose allergies (Phase 10)", () => {
+  it("says who it was checked for when given", () => {
+    const result = checkAllergens("Sugar, whey", MILK);
+    render(<VerdictView result={result} product={product} checkedAt={checkedAt} checkedFor="Aarav" actions={null} />);
+    expect(screen.getByText("Checked for Aarav")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Unsafe");
+  });
+
+  it("says nothing extra for a one-person account", () => {
+    renderResult("Sugar, whey");
+    expect(screen.queryByText(/Checked for/)).toBeNull();
+  });
+});

@@ -5,7 +5,10 @@
 // the app, then checks that user B can't read, edit, delete or insert user A's
 // rows in: reactions (Phase 6), reminder_settings, push_subscriptions and
 // medication_reminders (Phase 7), and that nobody else can read A's
-// unsubscribe token. Signed-out requests are checked too.
+// unsubscribe token. Signed-out requests are checked too. Phase 10: family
+// profiles (B can't see, change or remove A's, the "me" flag is set only by the
+// database, "me" can't be removed, removing someone removes their data, and
+// the limit of 10 people). Needs migration 20261130000000_family_profiles.sql.
 //
 // The two test users are ALWAYS deleted at the end (also when a check fails
 // or the script crashes); everything they created goes with them (on delete
@@ -357,6 +360,64 @@ async function main() {
   check("…and its alert with it", rows(r) === 0, desc(r));
   r = await rest(B.token, "GET", "watched_products?select=id");
   check("…B's watch of the same product is untouched", rows(r) === 1, desc(r));
+
+  console.log("\n— family profiles (Phase 10)");
+  r = await rest(A.token, "GET", `profiles?id=eq.${profileA.id}&select=is_self`);
+  check("A's first profile is 'me' (set by the database)", rows(r) === 1 && r.data[0].is_self === true, JSON.stringify(r.data));
+  const kidA = must(await rest(A.token, "POST", "profiles", { name: "RLS kid A", is_self: true, onboarding_step: 2 }), "family profile A");
+  check("A adds a family profile, even asking for is_self: it is not 'me'", kidA.is_self === false, JSON.stringify({ is_self: kidA.is_self }));
+  r = await rest(A.token, "PATCH", `profiles?id=eq.${kidA.id}`, { is_self: true });
+  check("A tries to make the family profile 'me': flag unchanged", rows(r) === 1 && r.data[0].is_self === false, JSON.stringify(r.data?.[0]?.is_self));
+  r = await rest(A.token, "PATCH", `profiles?id=eq.${profileA.id}`, { is_self: false });
+  check("A tries to clear own 'me' flag: unchanged", rows(r) === 1 && r.data[0].is_self === true, JSON.stringify(r.data?.[0]?.is_self));
+  r = await rest(A.token, "DELETE", `profiles?id=eq.${profileA.id}`);
+  check("A removes own profile ('me'): 0 rows deleted", rows(r) === 0, desc(r));
+  const kidMed = must(await rest(A.token, "POST", "medications", { profile_id: kidA.id, name: "RLS kid EpiPen", expiry_date: "2026-12-20" }), "kid medication");
+  must(await rest(A.token, "POST", "scans", scan(kidA.id)), "kid scan");
+  must(await rest(A.token, "POST", "reactions", reaction(kidA.id, { food: "kid's reaction" })), "kid reaction");
+  must(await call("POST", "/rest/v1/medication_reminders", { key: SERVICE, body: { medication_id: kidMed.id, profile_id: kidA.id, expiry_date: "2026-12-20", stage: "30d", status: "delivered", email_result: "sent" } }), "kid reminder");
+
+  r = await rest(B.token, "GET", "profiles?select=id");
+  check("B lists profiles: sees only own", rows(r) === 1 && r.data[0].id === profileB.id, desc(r));
+  r = await rest(B.token, "GET", `profiles?id=eq.${kidA.id}&select=id`);
+  check("B reads A's family profile: 0 rows", rows(r) === 0, desc(r));
+  r = await rest(B.token, "PATCH", `profiles?id=eq.${kidA.id}`, { name: "hacked" });
+  check("B renames A's family profile: 0 rows changed", rows(r) === 0, desc(r));
+  r = await rest(B.token, "DELETE", `profiles?id=eq.${kidA.id}`);
+  check("B removes A's family profile: 0 rows deleted", rows(r) === 0, desc(r));
+  r = await rest(B.token, "GET", `medications?profile_id=eq.${kidA.id}&select=id`);
+  check("B reads A's family member's medications: 0 rows", rows(r) === 0, desc(r));
+  r = await rest(B.token, "POST", "medications", { profile_id: kidA.id, name: "B's pill" });
+  check("B adds a medication to A's family member: rejected", rejected(r), desc(r));
+  r = await rest(B.token, "POST", "scans", scan(kidA.id));
+  check("B adds a scan to A's family member: rejected", rejected(r), desc(r));
+  r = await rest(B.token, "POST", "profiles", { name: "B pretends to be A's", owner_id: A.id });
+  check("B adds a profile to A's account: rejected", rejected(r), desc(r));
+  r = await rest(null, "GET", "profiles?select=id");
+  check("signed out reads profiles: nothing", nothing(r), desc(r));
+  r = await rest(B.token, "POST", "rpc/due_medication_reminders", { p_today: "2026-11-30" });
+  check("B calls due_medication_reminders (person names): rejected", rejected(r), desc(r));
+
+  r = await rest(A.token, "DELETE", `profiles?id=eq.${kidA.id}`);
+  check("A removes the family member", rows(r) === 1, desc(r));
+  r = await call("GET", `/rest/v1/medications?profile_id=eq.${kidA.id}&select=id`, { key: SERVICE });
+  check("…their medications are gone", rows(r) === 0, desc(r));
+  r = await call("GET", `/rest/v1/medication_reminders?profile_id=eq.${kidA.id}&select=id`, { key: SERVICE });
+  check("…their medication reminders are gone", rows(r) === 0, desc(r));
+  r = await call("GET", `/rest/v1/scans?profile_id=eq.${kidA.id}&select=id`, { key: SERVICE });
+  check("…their scans are gone", rows(r) === 0, desc(r));
+  r = await call("GET", `/rest/v1/reactions?profile_id=eq.${kidA.id}&select=id`, { key: SERVICE });
+  check("…their diary is gone", rows(r) === 0, desc(r));
+  r = await rest(A.token, "GET", `profiles?id=eq.${profileA.id}&select=id`);
+  check("…A's own profile is untouched", rows(r) === 1, desc(r));
+
+  for (let i = 2; i <= 10; i++) must(await rest(A.token, "POST", "profiles", { name: `RLS person ${i}` }), `person ${i}`);
+  r = await rest(A.token, "GET", "profiles?select=id");
+  check("A now manages 10 people", rows(r) === 10, desc(r));
+  r = await rest(A.token, "POST", "profiles", { name: "RLS person 11" });
+  check("an 11th person: rejected by the database", rejected(r) && /at most 10/.test(JSON.stringify(r.data)), desc(r));
+  r = await rest(B.token, "POST", "profiles", { name: "RLS kid B" });
+  check("…B (a different account) can still add someone", r.status === 201, desc(r));
 
   console.log("\n— A's data afterwards");
   r = await rest(A.token, "GET", `reactions?select=id,food,notes,scan_id`);

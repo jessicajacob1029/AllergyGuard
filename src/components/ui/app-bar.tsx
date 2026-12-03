@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { EmergencyCardSync } from "@/components/emergency-card-sync";
+import { PersonSwitcher } from "@/components/person-switcher";
+import type { Person } from "@/lib/profile/people";
 import { APP_NAME } from "@/lib/constants";
 import { DesktopNav } from "./desktop-nav";
 import { AppIconTile } from "./icons";
@@ -26,7 +28,17 @@ export function EmergencyButton() {
  * in, from 900px it spans the full width with the main nav in the middle
  * (the bottom bar is phones only).
  */
-export function AppBar({ signedIn }: { signedIn: boolean }) {
+export function AppBar({
+  signedIn,
+  people = [],
+  selectedId = null,
+}: {
+  signedIn: boolean;
+  /** Everyone the user manages (Phase 10). The switcher shows only with two or more. */
+  people?: readonly Person[];
+  selectedId?: string | null;
+}) {
+  const switcher = signedIn && people.length > 1;
   return (
     <header className="sticky top-0 z-20 border-b border-white/60 bg-white/35 backdrop-blur-xl">
       <div
@@ -38,11 +50,13 @@ export function AppBar({ signedIn }: { signedIn: boolean }) {
       >
         <Link href="/" className="flex min-h-11 items-center gap-2.5 justify-self-start text-base font-bold tracking-[-0.02em] text-ink">
           <AppIconTile size="sm" />
-          <span>{APP_NAME}</span>
+          {/* With the switcher, the name gives way on phones so the Emergency button keeps its room. */}
+          <span className={switcher ? "max-desk:sr-only" : undefined}>{APP_NAME}</span>
         </Link>
         {signedIn && <DesktopNav />}
-        <div className="flex items-center gap-1 justify-self-end">
-          {signedIn && <EmergencyCardSync />}
+        <div className="flex min-w-0 items-center gap-1.5 justify-self-end">
+          {switcher && <PersonSwitcher people={people} selectedId={selectedId} />}
+          {signedIn && <EmergencyCardSync selectedProfileId={selectedId} />}
           <EmergencyButton />
         </div>
       </div>

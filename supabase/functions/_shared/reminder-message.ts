@@ -3,7 +3,19 @@
 
 import type { ReminderStage } from "./reminder-stage.ts";
 
-export type ReminderMedication = { name: string; dose: string | null; expiryDate: string };
+export type ReminderMedication = {
+  name: string;
+  dose: string | null;
+  expiryDate: string;
+  /** Phase 10: whose medication, when it isn't the account holder's own (null or missing = "Your"). */
+  personName?: string | null;
+};
+
+/** "Your" for the account holder; "Aarav's" for someone they manage. */
+export function whose(personName: string | null | undefined): string {
+  const name = personName?.trim();
+  return name ? `${name}'s` : "Your";
+}
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -22,11 +34,11 @@ export function medicationLabel(med: ReminderMedication): string {
 export function reminderHeadline(med: ReminderMedication, stage: ReminderStage, daysLeft: number): string {
   switch (stage) {
     case "today":
-      return `Your ${med.name} expires today`;
+      return `${whose(med.personName)} ${med.name} expires today`;
     case "1d":
-      return `Your ${med.name} expires tomorrow`;
+      return `${whose(med.personName)} ${med.name} expires tomorrow`;
     default:
-      return `Your ${med.name} expires in ${daysLeft} days`;
+      return `${whose(med.personName)} ${med.name} expires in ${daysLeft} days`;
   }
 }
 

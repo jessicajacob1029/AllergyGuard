@@ -59,6 +59,11 @@ type Props = {
   checkedAt: string;
   /** Data attribution shown at the bottom, e.g. Open Food Facts. */
   attribution?: ReactNode;
+  /**
+   * Phase 10: whose allergies this was checked against, when the account has
+   * more than one person ("Checked for Aarav"). Omitted for a one-person account.
+   */
+  checkedFor?: string | null;
   /** Shown above the product card (the product change page's "what changed"). */
   intro?: ReactNode;
   /** Shown above the actions (the scan result's "Watching for changes"). */
@@ -96,7 +101,18 @@ function visibleMatches(matches: CheckResult["matches"]) {
   return matches.filter((m) => m.source === "ingredients" || !inText.has(`${m.allergen}|${m.kind}`));
 }
 
-export function VerdictView({ result, product, notes = [], checkedAt, attribution, intro, aside, recheckNeeded = false, actions }: Props) {
+export function VerdictView({
+  result,
+  product,
+  notes = [],
+  checkedAt,
+  attribution,
+  checkedFor = null,
+  intro,
+  aside,
+  recheckNeeded = false,
+  actions,
+}: Props) {
   const v = recheckNeeded
     ? {
         ...VERDICT[result.verdict],
@@ -118,7 +134,16 @@ export function VerdictView({ result, product, notes = [], checkedAt, attributio
       <HeaderBand
         centered
         title={<span className={`${recheckNeeded ? "text-[36px]" : "text-[44px]"} tracking-[-0.05em]`}>{v.word}</span>}
-        subtitle={v.subtitle}
+        subtitle={
+          checkedFor ? (
+            <>
+              {v.subtitle}
+              <span className="mt-1 block font-bold text-ink">Checked for {checkedFor}</span>
+            </>
+          ) : (
+            v.subtitle
+          )
+        }
         top={
           <span className={`flex size-[92px] items-center justify-center rounded-full ${v.circle}`} aria-hidden="true">
             {v.icon}

@@ -289,3 +289,38 @@ describe("runProductAlertRetries", () => {
     expect(deps.sendPush).not.toHaveBeenCalled();
   });
 });
+
+describe("product alerts for someone the user manages (Phase 10)", () => {
+  it("the weekly check names them", async () => {
+    const deps = fakes([watch("111", "sugar, cocoa", { personName: "Aarav" })], { "111": found(product("sugar, cocoa, whey")) });
+    await runProductCheck(deps);
+    const [, payload] = deps.sendPush.mock.calls[0] as unknown as [unknown, { title: string }];
+    expect(payload.title).toBe("Choco spread has changed: now Unsafe for Aarav");
+  });
+
+  it("the daily retry names them", async () => {
+    const deps = fakes([], {}, {
+      loadRetries: vi.fn(async () => [
+        {
+          alertId: "x",
+          ownerId: "o1",
+          productName: "Choco spread",
+          barcode: "111",
+          oldVerdict: "safe" as const,
+          newVerdict: "unsafe" as const,
+          summary: "now lists milk",
+          explanation: "Contains Milk.",
+          email: "a@example.com",
+          emailEnabled: true,
+          pushEnabled: true,
+          unsubscribeToken: "a".repeat(64),
+          personName: "Aarav",
+        },
+      ]),
+      claimRetry: vi.fn(async () => true),
+    });
+    await runProductAlertRetries(deps);
+    const [, payload] = deps.sendPush.mock.calls[0] as unknown as [unknown, { title: string }];
+    expect(payload.title).toBe("Choco spread has changed: now Unsafe for Aarav");
+  });
+});

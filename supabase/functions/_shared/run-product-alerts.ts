@@ -41,6 +41,8 @@ export type DueWatch = Recipient & {
   brands: string | null;
   snapshot: ProductData;
   allergens: CheckAllergen[];
+  /** Phase 10: the person's name when it isn't the account holder; null for "me". */
+  personName?: string | null;
 };
 
 export type WatchStatus =
@@ -80,6 +82,8 @@ export type RetryAlert = Recipient & {
   newVerdict: Verdict;
   summary: string;
   explanation: string;
+  /** Phase 10: the person's name when it isn't the account holder; null for "me". */
+  personName?: string | null;
 };
 
 export type ProductAlertDeps = {
@@ -328,6 +332,7 @@ export async function runProductCheck(
         newVerdict: p.alert.new_verdict,
         summary: p.alert.summary,
         explanation: p.alert.result.explanation,
+        personName: p.watch.personName ?? null,
       },
       devicesByOwner,
     );

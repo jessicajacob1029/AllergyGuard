@@ -10,6 +10,7 @@ import { loadWatch, watchNote } from "@/lib/products/product-alerts";
 import { readStoredResult } from "@/lib/products/scan-record";
 import { canBeOutOfDate, canRecheck, isOutOfDate, loadAllergiesChangedAt, recheckScan } from "@/lib/products/stale-result";
 import { loadAllergens } from "@/lib/profile/load";
+import { loadPeople } from "@/lib/profile/people";
 import { loadReminderSettings } from "@/lib/reminders/settings";
 import { createClient } from "@/lib/supabase/server";
 
@@ -56,11 +57,15 @@ export default async function ScanResultPage({ params, searchParams }: PageProps
 
   // Phase 8: products found by a barcode scan are watched for changes.
   const watch = fromBarcode && scan.product_found ? await loadWatch(supabase, scan.profile_id, scan.barcode) : null;
+  // Phase 10: name the person when the account has more than one.
+  const people = await loadPeople(supabase);
+  const checkedFor = people.length > 1 ? (people.find((p) => p.id === scan.profile_id)?.name ?? null) : null;
   const alertsEnabled = watch ? (await loadReminderSettings(supabase, data.claims.sub)).productAlertsEnabled : true;
 
   return (
     <VerdictView
       result={result}
+      checkedFor={checkedFor}
       recheckNeeded={staleMode === "recheck_needed"}
       intro={
         staleMode && (
