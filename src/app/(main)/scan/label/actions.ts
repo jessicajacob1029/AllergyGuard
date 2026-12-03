@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { checkLabelText, parseLabelCheckInput, SAVE_FAILED } from "@/lib/ocr/check-label";
 import { toLabelScanInsert, toPasteScanInsert } from "@/lib/products/scan-record";
-import { loadOwnProfile } from "@/lib/profile/load";
+import { loadSelectedProfile } from "@/lib/profile/selected-person";
 import { createClient } from "@/lib/supabase/server";
 
 export type CheckLabelResult = { error: string };
@@ -21,7 +21,8 @@ export async function checkLabel(value: unknown): Promise<CheckLabelResult> {
   const { data } = await supabase.auth.getClaims();
   if (!data?.claims) redirect("/login?next=/scan/label");
 
-  const bundle = await loadOwnProfile(supabase);
+  // Phase 10: the selected person's allergies, and the scan is saved for them.
+  const { bundle } = await loadSelectedProfile(supabase);
   if (!bundle || bundle.profile.onboarding_completed_at === null) redirect("/onboarding");
 
   const { input } = parsed;

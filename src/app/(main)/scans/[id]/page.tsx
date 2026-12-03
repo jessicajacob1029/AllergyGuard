@@ -83,6 +83,7 @@ export default async function ScanResultPage({ params, searchParams }: PageProps
         result={result}
         product={null}
         checkedAt={scan.created_at}
+        checkedFor={checkedFor}
         recheckNeeded={staleMode === "recheck_needed"}
         intro={staleNotice}
         textLabel={photo ? (scan.text_checked ? "Text you checked against the label" : "Text read from your photo") : "Text you pasted"}

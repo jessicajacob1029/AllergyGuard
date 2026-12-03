@@ -335,6 +335,15 @@ Built on branch `phase-6` (pushed to the fork only), merged into the fork's `mai
 
 ## Phase 5: Ingredient label photo
 **2026-11-03, finishing round:** see `docs/PHASE-5-PLAN.md` (decisions, measurements, open questions).
+- **2026-12-03, rebased onto `main` after Phase 10:**
+  - The 16 commits before the 2026-11-03 merge with `main` are folded into one; the 15 after it are replayed as they
+    were. The old history is kept on the local branch `phase-5-before-rebase`.
+  - The result equals the old `phase-5` plus exactly the Phase 10 changes (one hand-merged file, `verdict-view.tsx`).
+  - Label checks now use the **selected person**: their allergies, the scan saved for them, "For <name>" on the label
+    screen, and "Checked for <name>" on photo and paste results when the account has more than one person.
+  - Checks: 1530 tests, lint, both type checks, build; offline `/emergency` with two people 18/18; no Tesseract files
+    in the offline cache.
+  - Still on Next 16.4.3 until the security branch is merged; whichever merges second is rebased and retested.
 - **2026-11-11, phone test 2 (Patanjali, ingredients beside a nutrition table):**
   - **Save failed** ("couldn't save the result"): the user ran `20261103010000_text_checked.sql` again in the SQL
     Editor. Checked read-only: `scans.text_checked` (boolean, not null, default false) and `scans_text_checked_check`
