@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import {
   fieldErrorClass,
   formAlertClass,
@@ -9,27 +10,18 @@ import {
   primaryButtonClass,
   secondaryButtonClass,
 } from "@/components/form-styles";
-import { BarcodeIcon, CameraIcon } from "@/components/ui/icons";
-import { ComingSoon } from "@/components/ui/pill";
+import { BarcodeIcon, CameraIcon, ChevronRightIcon } from "@/components/ui/icons";
 import { SectionCard } from "@/components/ui/section-card";
 import { normalizeBarcode, validateBarcode } from "@/lib/products/barcode";
 import type { ScanInput } from "@/lib/products/scan-record";
+import { useOnline } from "@/lib/use-online";
 import { checkBarcode } from "./actions";
 
 type CameraState = "off" | "starting" | "on" | "denied" | "unavailable";
 
-function subscribeOnline(callback: () => void) {
-  window.addEventListener("online", callback);
-  window.addEventListener("offline", callback);
-  return () => {
-    window.removeEventListener("online", callback);
-    window.removeEventListener("offline", callback);
-  };
-}
-
 /** Camera scanning (rear camera, @zxing/browser loaded on demand) plus manual entry. */
 export function Scanner() {
-  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+  const online = useOnline();
   const [camera, setCamera] = useState<CameraState>("off");
   const [manual, setManual] = useState("");
   const [manualError, setManualError] = useState<string | null>(null);
@@ -244,16 +236,19 @@ export function Scanner() {
         </form>
       </SectionCard>
 
-      <div className="glass grid min-h-[76px] grid-cols-[46px_1fr_auto] items-center gap-3 rounded-[20px] px-3.5 py-3">
+      <Link
+        href="/scan/label"
+        className="glass grid min-h-[76px] grid-cols-[46px_1fr_auto] items-center gap-3 rounded-[20px] px-3.5 py-3 transition hover:bg-white/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      >
         <span aria-hidden="true" className="flex size-[46px] items-center justify-center rounded-[14px] bg-band text-primary-ink">
           <CameraIcon className="size-6" />
         </span>
         <span className="min-w-0">
           <span className="block text-[15px] font-bold text-ink">Label photo</span>
-          <span className="block text-sm text-muted">Photo of the ingredients</span>
+          <span className="block text-sm text-muted">No barcode? Check the ingredients list. The photo stays on your phone.</span>
         </span>
-        <ComingSoon />
-      </div>
+        <ChevronRightIcon className="size-5 text-muted" />
+      </Link>
     </div>
   );
 }

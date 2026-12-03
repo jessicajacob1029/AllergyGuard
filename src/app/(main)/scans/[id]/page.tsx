@@ -6,6 +6,7 @@ import { StaleResultNotice } from "@/components/scans/stale-result-notice";
 import { WatchControl } from "@/components/scans/watch-control";
 import { VerdictView } from "@/components/verdict/verdict-view";
 import { APP_NAME } from "@/lib/constants";
+import { prepareOcrText } from "@/lib/ocr/prepare-text";
 import { loadWatch, watchNote } from "@/lib/products/product-alerts";
 import { readStoredResult } from "@/lib/products/scan-record";
 import { canBeOutOfDate, canRecheck, isOutOfDate, loadAllergiesChangedAt, recheckScan } from "@/lib/products/stale-result";
@@ -36,7 +37,7 @@ export default async function ScanResultPage({ params, searchParams }: PageProps
   const { data: scan } = await supabase
     .from("scans")
     .select(
-      "profile_id, input, barcode, product_found, product_name, brands, ingredients_text, declared_allergens, declared_traces, data_notes, result, created_at",
+      "profile_id, input, barcode, product_found, product_name, brands, ingredients_text, declared_allergens, declared_traces, data_notes, result, ocr_text, created_at",
     )
     .eq("id", id)
     .maybeSingle();
@@ -62,22 +63,51 @@ export default async function ScanResultPage({ params, searchParams }: PageProps
   const checkedFor = people.length > 1 ? (people.find((p) => p.id === scan.profile_id)?.name ?? null) : null;
   const alertsEnabled = watch ? (await loadReminderSettings(supabase, data.claims.sub)).productAlertsEnabled : true;
 
+  const staleNotice = staleMode && (
+    <StaleResultNotice
+      mode={staleMode}
+      checkedAt={scan.created_at}
+      savedVerdict={saved.verdict}
+      currentHref={`/scans/${id}`}
+      savedHref={`/scans/${id}?saved=1`}
+    />
+  );
+
+  if (scan.input === "photo" || scan.input === "paste") {
+    const photo = scan.input === "photo";
+    const ocrText = scan.ocr_text ?? "";
+    // Shown only when the user changed the text, not for the automatic tidying and line joining.
+    const edited = photo && result.rawText !== prepareOcrText(ocrText);
+    return (
+      <VerdictView
+        result={result}
+        product={null}
+        checkedAt={scan.created_at}
+        recheckNeeded={staleMode === "recheck_needed"}
+        intro={staleNotice}
+        textLabel={photo ? "Text read from your photo" : "Text you pasted"}
+        notes={photo ? [] : ["Pasted text: make sure it matches the label on the pack."]}
+        originalText={edited ? ocrText : null}
+        actions={
+          <>
+            <Link href="/scan/label" className={primaryButtonClass}>
+              Check another label
+            </Link>
+            <Link href="/" className={secondaryButtonClass}>
+              Home
+            </Link>
+          </>
+        }
+      />
+    );
+  }
+
   return (
     <VerdictView
       result={result}
       checkedFor={checkedFor}
       recheckNeeded={staleMode === "recheck_needed"}
-      intro={
-        staleMode && (
-          <StaleResultNotice
-            mode={staleMode}
-            checkedAt={scan.created_at}
-            savedVerdict={saved.verdict}
-            currentHref={`/scans/${id}`}
-            savedHref={`/scans/${id}?saved=1`}
-          />
-        )
-      }
+      intro={staleNotice}
       product={
         fromBarcode
           ? { found: scan.product_found, name: scan.product_name, brands: scan.brands, barcode: scan.barcode }

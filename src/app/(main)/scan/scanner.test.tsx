@@ -59,9 +59,11 @@ describe("Scanner manual entry", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Still down.");
   });
 
-  it("offers the camera and marks label photos as coming soon", () => {
+  it("offers the camera and a link to check a label photo", () => {
     render(<Scanner />);
     expect(screen.getByRole("button", { name: /Open camera/ })).toBeTruthy();
-    expect(screen.getByText("Label photo").closest("div")?.textContent).toContain("Coming soon");
+    const link = screen.getByRole("link", { name: /Label photo/ });
+    expect(link.getAttribute("href")).toBe("/scan/label");
+    expect(link.textContent).not.toContain("Coming soon");
   });
 });

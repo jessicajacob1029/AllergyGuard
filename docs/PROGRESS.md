@@ -330,6 +330,83 @@ Built on branch `phase-6` (pushed to the fork only), merged into the fork's `mai
   "Yes, delete it" and they disappeared; logged a reaction from a camera scan (product filled in, saved, time in
   IST), then deleted it. Afterwards the live diary showed 0 reactions (checked read only).
 
+## Phase 5: Ingredient label photo
+Built 2026-10-28 on branch `phase-5` (from `feature/full-build`). Plan approved with these decisions:
+- **A. Self-hosted OCR files** (not the jsdelivr CDN): `scripts/copy-tesseract.mjs` copies them to `public/tesseract/`
+  before `dev`/`build`; git-ignored, lint-ignored and left out of the service-worker precache (`globIgnores`).
+- **B. Low confidence is sticky**: the photo's confidence counts even after the user edits the text.
+- **C. Phone test on the Vercel preview of `phase-5`** on the fork (`jessicajacob1029/AllergyGuard`), no Vercel CLI.
+- **`joinOcrLines()` was written by Jessica.** Rules: join after a comma (only when the next line starts lowercase,
+  decided after review: OCR misreads full stops as commas), a letter-hyphen (repaired, except before "free"), or an
+  open bracket; join a lowercase line only after a connector word; never across a blank line.
+- **Confidence = lowest line confidence**, not the page average (my choice, from real OCR runs): Hindi read with the
+  English model gives nonsense lines at 17–29, real lines 74–96 even when blurred. A blurred Maggi label scored 82
+  overall while Tesseract silently **dropped the first line**: page confidence can't catch that, which is why the
+  review step and "read the label" matter.
+- **Hindi typed into the box** counts as incomplete (Caution).
+- **Fixed (Phase 3 code, approved):** "Milk-⏎free" split across lines was rejoined to "milkfree", so the free-from
+  claim was missed (Safe instead of Caution). Affected barcode text too.
+- **Unsafe corpus:** `src/lib/ocr/__fixtures__/unsafe-check-calls.json` holds every Unsafe `checkAllergens()` call
+  made by the Phase 3/4 suites (recorded 2026-10-28 with a temporary Vitest setup file that wrapped the function).
+  Re-record it if new Unsafe cases are added there.
+- **OCR fixtures** (`ocr-samples.json`) are real Tesseract.js 7 output on labels rendered with the exact Open Food
+  Facts text (Python/PIL, Arial; Devanagari MT for Hindi).
+
+Checked: 695 tests; lint; build; real OCR in Chromium from the self-hosted files (no requests to other sites, no
+uploads, language file fetched once); precache has no Tesseract files; `/emergency` offline still works and
+`/scan/label` offline shows "You're offline"; start and review screens at 390px.
+
+**iPhone test 1 (2026-10-28) and second round.** The user reported "almost nothing read correctly". Their
+result-page screenshots showed the ingredients panel read almost perfectly; the rest was ~20 lines of junk from the
+rest of the pack (logos, other panels, edges), plus `|` from the box border. The junk lines made the lowest-line
+confidence low, so the result was always Caution. Diagnosis and fixes (all approved by the user):
+- **Debug panel** (preview deployments only, `VERCEL_ENV !== "production"`): image sent to Tesseract, EXIF, sizes,
+  crop, steps, reads, per-line confidence and height, raw text. **TEMPORARY: remove before merging to `main`.**
+- **EXIF:** WebKit 26 applies the rotation (tested with an orientation-6 JPEG). Safeguard: if a browser ever doesn't,
+  `run-ocr.ts` rotates the photo itself (`jpeg-info.ts` reads the EXIF tag and stored size).
+- **Shrinking was the second problem:** the old pipeline shrank the whole photo to 2000 px, so small print fell to
+  ~7 px letters (stand-in: 11–20% of characters right vs 97% for a full-size crop).
+- **Crop step** (`crop-box.tsx`, `crop.ts`): drag a box around the ingredients (corners, move, arrow keys). Crop
+  first, from the full-size photo; shrink only above 4000 px or 8 MP; if lines are under 20 px, read again enlarged.
+- **Clean-up** (`preprocess.ts`, pure, same code in the browser and in `scripts/measure-ocr.mjs`). Measured on six
+  stand-in photos (12 MP, EXIF 6; clean, small print, glare, shadow, curved, faded). The user's original photos
+  weren't in `~/AllergyGuard-photos` yet: rerun `node scripts/measure-ocr.mjs <folder>` on them (see the script).
+
+  | accuracy (lowest line) | clean | small | glare | shadow | curved | faded | mean |
+  |---|---|---|---|---|---|---|---|
+  | old: whole photo shrunk | 100% (63) | 11% (0) | 33% (75) | 98% (56) | 89% (53) | 0% (0) | 55.2% |
+  | crop, no steps | 100% (76) | 97% (62) | 41% (57) | 100% (72) | 84% (33) | 0% (0) | 70.4% |
+  | **crop + sharpen (default)** | 100% (77) | 98% (64) | 43% (46) | 100% (80) | 88% (51) | 0% (0) | 71.5% |
+  | crop + threshold | 99% (67) | 88% (34) | 50% (6) | 100% (75) | 86% (59) | 68% (0) | 81.9% |
+  | **crop + sharpen + threshold (Boost)** | 99% (40) | 90% (45) | 53% (6) | 100% (41) | 90% (46) | 81% (17) | 85.5% |
+  | crop + contrast + threshold | 86% (13) | 75% (17) | 63% (35) | 95% (18) | 0% (13) | 82% (27) | 66.9% |
+
+  Decision: **sharpen always** (never hurt); **threshold only via "Boost faded or shiny text"** on the review screen
+  (faded 0% → 88% in WebKit, but small print 98% → 90% and confidence falls); contrast stretch not used. Glare hides
+  words outright ("skimmed ed cocoa": "milk" gone); its low confidence keeps it Caution. Fix is a retake.
+- **Model:** keep `best_int` (2.9 MB gz). `fast` is 1.9 MB and ~1 point worse; `best` (float, 12.5 MB) doesn't run
+  in Tesseract.js 7's WASM build (crashed: missing float dot product).
+- **4b (user's rule):** only lines with no letters and no digits are left out of the weakest-line check. E-number
+  lines still count: a misread "E322" (soy) must lower the confidence.
+- **4c (user's rule, one safety change):** `tidyOcrText()` (`prepare-text.ts`, runs before `joinOcrLines()`): a `|`
+  followed by a letter becomes `l` ("Mi|k", "|ecithin", "Mo||uscs"); every other `|` is removed. Changed from "touching
+  letters → l": a `|` with a letter only before it ("gluten|") is removed, because "glutenl" would hide the allergen.
+  Passes the never-weaker corpus, also with every corpus "l" misread as "|" plus border bars.
+- **Paste text instead:** capture screen button + "On iPhone, open the photo, press and hold the text, then Copy."
+  Pasted text goes through `joinOcrLines()` and the same review; judged on the text alone (no OCR confidence);
+  Hindi still Caution. Migration `20261028010000_paste_scans.sql` (input `'paste'`, no OCR fields) applied
+  2026-10-28 (user approved), version set to `20261028010000`.
+- Real-text check: the lines from the user's screenshots give wheat Unsafe (wheat, Maida, gluten), milk Caution
+  ("May⏎contain Milk"), peanut Caution ("Nut"), kiwi Safe once the junk is cropped out.
+- Checked: 1055 tests, lint, build, precache unchanged (42 entries, no OCR files); WebKit end to end through the real
+  UI with the crop dragged by mouse (same accuracy as the Node measurement); screens at 390px.
+
+**Not done yet:**
+- [x] Migration `20261028000000_label_scans.sql` applied 2026-10-28 through the Supabase connector (user approved),
+  version set to `20261028000000`. Checked: `barcode` nullable, `ocr_text` and `ocr_confidence` added; the 3
+  existing barcode rows passed the new check. Security advisor: only the existing "leaked password protection" warning.
+- [ ] iPhone test on the `phase-5` preview (steps in "Manual steps for me").
+
 ## Phase 4: Barcode scanning
 Built 2026-10-26 (commits `969106d`..`e355dbd`). Decisions made with the user:
 - **Dependencies:** `@zxing/browser` 0.2.1 + `@zxing/library` 0.23.0 (iPhone Safari has no BarcodeDetector).
@@ -394,8 +471,7 @@ message.
   end to end. The not-found → Caution rule is covered by tests and the live check above.
 
 ## Next
-**Phase 5: ingredient label photo (Tesseract.js OCR)** when the user asks. It adds a dependency, so ask
-first, show the plan and wait for approval. Reuse `checkAllergens()` and `VerdictView`.
+**Phase 6: reaction diary**, only after Phase 5 passes the phone test and the user asks.
 
 **Frontend redesign:** the only open item is the signed-in click-through of `/`, `/onboarding` and
 `/profile` at 390px (see "Manual steps for me").
@@ -538,6 +614,16 @@ Deliberate differences from the prototype screens:
 - Login: "Resend confirmation email" button for `email_not_confirmed`.
 
 ## Manual steps for me
+- [ ] **Phase 5 phone retest** on the Vercel preview of `phase-5`
+  (`https://allergy-guard-git-phase-5-j-deploys.vercel.app`, Vercel login first):
+  1. **Scan** → **Photo of the ingredients** → **Take photo** of the Maggi pack's ingredients panel.
+  2. On the crop screen, drag the corners to just the ingredients list → **Read this part**.
+  3. Scroll down: screenshot the **Debug** panel (crop size, median line height, line confidences).
+  4. Check the text matches the label; **Check ingredients**. Kiwi profile: Safe if every line was read clearly.
+  5. Try **Use whole photo** on the same photo to compare (expect Caution: junk lines).
+  6. A shiny or faded label: if the text looks wrong, tap **Boost faded or shiny text**.
+  7. **Paste text instead**: in Photos, open the label photo, press and hold the text, Copy, paste, Check.
+  8. Optional: AirDrop 3–5 original photos to `~/AllergyGuard-photos` for `scripts/measure-ocr.mjs`.
 - [x] ~~Phase 4: restore Supabase and apply the scans migration~~ (done 2026-10-27).
 - [ ] **Supabase Auth settings** (Dashboard → Authentication):
   - Emails → Confirm signup: link `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=email&next=/onboarding`

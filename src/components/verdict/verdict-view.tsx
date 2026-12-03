@@ -64,6 +64,10 @@ type Props = {
    * more than one person ("Checked for Aarav"). Omitted for a one-person account.
    */
   checkedFor?: string | null;
+  /** Heading of the checked-text card. */
+  textLabel?: string;
+  /** Label photos: the text as first read, shown when the user changed it. */
+  originalText?: string | null;
   /** Shown above the product card (the product change page's "what changed"). */
   intro?: ReactNode;
   /** Shown above the actions (the scan result's "Watching for changes"). */
@@ -108,6 +112,8 @@ export function VerdictView({
   checkedAt,
   attribution,
   checkedFor = null,
+  textLabel = "Ingredients as received",
+  originalText = null,
   intro,
   aside,
   recheckNeeded = false,
@@ -202,7 +208,7 @@ export function VerdictView({
           )}
         </SectionCard>
 
-        <SectionCard tone="neutral" label="Ingredients as received">
+        <SectionCard tone="neutral" label={textLabel}>
           {result.rawText.trim() === "" ? (
             <p className="text-[15px] text-muted">No ingredient text was available.</p>
           ) : (
@@ -232,6 +238,14 @@ export function VerdictView({
                 </p>
               )}
             </>
+          )}
+          {originalText !== null && (
+            <details className="mt-4 rounded-field border border-line p-3">
+              <summary className="cursor-pointer text-sm font-extrabold text-primary-ink">
+                You edited this text. Show what was read from the photo
+              </summary>
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted">{originalText}</p>
+            </details>
           )}
         </SectionCard>
 
