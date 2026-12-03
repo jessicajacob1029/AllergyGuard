@@ -343,7 +343,8 @@ Built on branch `phase-6` (pushed to the fork only), merged into the fork's `mai
     screen, and "Checked for <name>" on photo and paste results when the account has more than one person.
   - Checks: 1530 tests, lint, both type checks, build; offline `/emergency` with two people 18/18; no Tesseract files
     in the offline cache.
-  - Still on Next 16.4.3 until the security branch is merged; whichever merges second is rebased and retested.
+  - Rebased again onto `main` after the security merge (Next 16.4.6, `4ad09a3`): no conflicts; 1530 tests, lint, both
+    type checks, build and offline `/emergency` (18/18) pass again.
 - **2026-11-11, phone test 2 (Patanjali, ingredients beside a nutrition table):**
   - **Save failed** ("couldn't save the result"): the user ran `20261103010000_text_checked.sql` again in the SQL
     Editor. Checked read-only: `scans.text_checked` (boolean, not null, default false) and `scans_text_checked_check`
